@@ -44,9 +44,12 @@ STORE_DEV=$(part SYSTEM)
 DATA_DEV=$(part userdata)
 
 CRUMB=0
+# Each stage goes to the kernel log at error priority, so it reaches the screen (console=tty0,
+# loglevel=4) and the console record a failed boot leaves in ramoops; before /dev is there, to the
+# console directly.
 crumb() {
 	CRUMB=$((CRUMB+1))
-	echo "techo5 crumb $CRUMB: $*"
+	echo "<3>techo5 crumb $CRUMB: $*" 2>/dev/null > /dev/kmsg || echo "techo5 crumb $CRUMB: $*"
 }
 log() { crumb "$*"; }
 crumb "gtelwifi init started, kernel $($BB uname -r) $($BB uname -m), store $STORE_DEV data $DATA_DEV"

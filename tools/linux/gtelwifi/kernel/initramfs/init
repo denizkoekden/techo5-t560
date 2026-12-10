@@ -13,7 +13,9 @@ BB=/bin/busybox
 $BB mount -t proc proc /proc
 $BB mount -t sysfs sysfs /sys
 $BB mount -t devtmpfs devtmpfs /dev
-log() { echo "techo5-initramfs: $*" > /dev/kmsg; }
+# At error priority (<3>): the command line's loglevel=4 keeps the default priority off the screen and
+# out of the console record (ramoops) a failed boot leaves behind.
+log() { echo "<3>techo5-initramfs: $*" > /dev/kmsg; }
 
 store=
 n=0
