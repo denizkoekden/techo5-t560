@@ -9,8 +9,8 @@ It runs on my own 32-bit mainline kernel, [gtelwifi-mainline](https://github.com
 (Linux 7.3), which runs the Show's 32-bit userland natively. The board is `gtelwifi`, read from the
 device tree (`samsung,gtelwifi`; the SM-T561's tree carries it too).
 
-Status: **the board profile only, not booted yet.** `echod` knows the board; the boot image, the store
-and the installer are still to come. This port is written with the help of an AI assistant (Claude).
+Status: **not booted yet.** `echod` knows the board and the boot image builds; the store's `/init`,
+the store image and the installer are still to come. This port is written with the help of an AI assistant (Claude).
 
 ## What the profile sets
 
@@ -35,9 +35,12 @@ Nothing is repartitioned. Samsung's sboot starts the boot image in `KERNEL` and 
 the Skylight. `userdata` holds TECHO5's data. `RECOVERY` keeps TWRP as the way back to Android.
 The partitions are found by name only (`overlay/etc/techo5/device.conf`).
 
-The Wi-Fi NVRAM and the Bluetooth patch file are the unit's own and are never published. Both
-drivers are built in and load their files at probe, while the initramfs is still root: whether the
-unit's boot image carries them or the drivers are rebound after the switch is not settled yet.
+The Wi-Fi NVRAM and the Bluetooth patch file are the unit's own and are never published. So that
+the drivers find them, brcmfmac and hci_uart are modules in the slot's `/lib/modules`, loaded by
+`device.conf` once the slot is root.
+
+The store's own `/init` (`tools/linux/gtelwifi/init`, picking a slot as on the Skylight) and the store
+image are still to be written.
 
 ## Not checked yet (needs the tablet)
 
@@ -46,6 +49,17 @@ unit's boot image carries them or the drivers are rebound after the switch is no
 - the power key as mute: nothing else may act on `KEY_POWER` in the image;
 - microphone and speaker levels under `echod`'s software volume curve.
 
+## Battery on the wall
+
+`usr/local/sbin/gtelwifi-power` (started by `device.conf`) keeps the battery between 75 and 80 %: the
+SMB358 stops charging on `charge_behaviour=inhibit-charge` and still runs the tablet from USB (checked
+on an SM-T560). Without USB power and at 3 % it powers the tablet off cleanly. The power bank's own
+charge cannot be read (no ADC on the charger, VBUS not wired to the SoC); only whether USB power is
+there is logged.
+
 ## Files
 
-- `overlay/`: the board's `device.conf`.
+- `kernel/`: `build.sh` (the boot image for the KERNEL partition plus the modules),
+  `techo5-gtelwifi.config` (over gtelwifi-mainline's `buildkit/gtelwifi.config`), `initramfs/init`
+  (mount the store named SYSTEM read-only, switch to its `/init`; without one, restart into recovery).
+- `overlay/`: the board's `device.conf` and `gtelwifi-power`.

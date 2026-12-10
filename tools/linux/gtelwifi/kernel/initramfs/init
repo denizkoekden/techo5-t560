@@ -1,0 +1,46 @@
+#!/bin/busybox sh
+# The Galaxy Tab E's boot image initramfs: find the slot store, hand over to its /init.
+#
+# Samsung's sboot starts the KERNEL partition's boot image and always puts init=/init and its ramdisk
+# on the command line, so the kernel cannot mount the store as / by itself, as the Skylight's does.
+# This does it instead: it waits for the eMMC partition named SYSTEM (Android's system partition, the
+# store, found by name only), mounts it read-only and switches to its /init, which picks a slot
+# (tools/linux/gtelwifi/init in the store).
+#
+# Without a store, or without its /init, the tablet restarts into recovery (TWRP), the way back to
+# Android: it never sits on a black screen.
+BB=/bin/busybox
+$BB mount -t proc proc /proc
+$BB mount -t sysfs sysfs /sys
+$BB mount -t devtmpfs devtmpfs /dev
+log() { echo "techo5-initramfs: $*" > /dev/kmsg; }
+
+store=
+n=0
+while [ $n -lt 100 ]; do # up to 10 s for the eMMC
+	for u in /sys/class/block/mmcblk0p*/uevent; do
+		if $BB grep -qx 'PARTNAME=SYSTEM' "$u" 2>/dev/null; then
+			store=/dev/$($BB basename "$($BB dirname "$u")")
+		fi
+	done
+	[ -n "$store" ] && [ -b "$store" ] && break
+	$BB sleep 0.1
+	n=$((n + 1))
+done
+
+fail() {
+	log "$*; restarting into recovery"
+	$BB umount /newroot 2>/dev/null
+	$BB sleep 3
+	/bin/rebootcmd recovery
+	$BB reboot -f
+}
+
+[ -n "$store" ] || fail "no partition named SYSTEM"
+$BB mkdir -p /newroot
+$BB mount -t ext4 -o ro "$store" /newroot || fail "$store is not an ext4 store"
+[ -x /newroot/init ] || fail "$store has no /init: not a TECHO5 store"
+log "store $store, handing over to its /init"
+
+$BB umount /dev /sys /proc
+exec $BB switch_root /newroot /init "$@"

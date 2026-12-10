@@ -1,0 +1,51 @@
+#!/bin/sh
+# Battery care for a Galaxy Tab E that hangs on a wall on a power bank (device.conf starts it).
+#
+# Charge limit: the SMB358 charger (gtelwifi-mainline patch 0026) stops charging on
+# charge_behaviour=inhibit-charge and still runs the tablet from USB, so the cell can sit at a
+# partial charge for months instead of at 100 %. Charging stops at CHARGE_STOP percent and starts
+# again at CHARGE_START (hysteresis, so the charger does not flap).
+#
+# Empty battery: with no USB power and the battery at POWEROFF_AT percent or below, the tablet shuts
+# down cleanly before the cell is drawn too deep (a deep discharge left one unit unable to start until
+# its battery was unplugged). The power bank running dry is exactly that case.
+#
+# Neither the power bank's charge nor the input voltage can be read: the SMB358 has no ADC and the SoC
+# does not see VBUS. Only whether USB power is there (online) is known, and it is logged when it changes.
+CHARGE_STOP=${CHARGE_STOP:-80}
+CHARGE_START=${CHARGE_START:-75}
+POWEROFF_AT=${POWEROFF_AT:-3}
+EVERY=${EVERY:-60}
+BAT=/sys/class/power_supply/battery
+USB=/sys/class/power_supply/smb347-usb
+log() { echo "gtelwifi-power: $*" > /dev/kmsg; }
+
+[ -r "$BAT/capacity" ] && [ -w "$USB/charge_behaviour" ] || { log "no battery or charger control, not running"; exit 0; }
+set_behaviour() {
+	grep -q "\[$1\]" "$USB/charge_behaviour" 2>/dev/null && return
+	echo "$1" > "$USB/charge_behaviour" && log "charging $1 at $cap %"
+}
+log "charge limit $CHARGE_START-$CHARGE_STOP %, power off at $POWEROFF_AT % without USB"
+was=
+while :; do
+	cap=$(cat "$BAT/capacity" 2>/dev/null)
+	online=$(cat "$USB/online" 2>/dev/null)
+	[ "$online" != "$was" ] && { [ -n "$was" ] && log "USB power $([ "$online" = 1 ] && echo back || echo gone) at $cap %"; was=$online; }
+	case "$cap" in
+	''|*[!0-9]*) ;;
+	*)
+		if [ "$cap" -ge "$CHARGE_STOP" ]; then
+			set_behaviour inhibit-charge
+		elif [ "$cap" -le "$CHARGE_START" ]; then
+			set_behaviour auto
+		fi
+		if [ "$online" != 1 ] && [ "$cap" -le "$POWEROFF_AT" ]; then
+			log "battery at $cap % without USB power: powering off"
+			sync
+			poweroff
+			exit 0
+		fi
+		;;
+	esac
+	sleep "$EVERY"
+done
