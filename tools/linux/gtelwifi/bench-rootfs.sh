@@ -50,7 +50,10 @@ chmod 755 "$R/usr/local/sbin/gtelwifi-power" "$R/usr/local/sbin/gtelwifi-modprob
 chmod 644 "$R/etc/techo5/device.conf"
 install -m 755 "$DAEMON" "$R/usr/local/bin/techo5"
 if [ -n "$MESA" ]; then
-	tar -tzf "$MESA" | grep -q 'libgallium' || { echo "bench-rootfs: $MESA is not a Mesa build" >&2; exit 1; }
+	# Listed whole before it is searched: grep -q stops at the first match, and under pipefail the tar it
+	# leaves writing into a closed pipe fails the check on a good tarball.
+	list=$(tar -tzf "$MESA")
+	grep -q 'libgallium' <<<"$list" || { echo "bench-rootfs: $MESA is not a Mesa build" >&2; exit 1; }
 	tar -xzf "$MESA" -C "$R" --no-same-owner
 fi
 [ -z "$GPU" ] || install -m 755 "$GPU" "$R/usr/local/bin/techo5-gpu"
