@@ -704,6 +704,7 @@ func build() *Display {
 		}
 	})
 	d.listenPowerKey()
+	d.listenNavKeys()
 	mute.Get().LiftedByButton.Listen(func(struct{}) { muteLiftedNote() })
 	go d.watchLink()
 	// The network wanting a sign-in is said as soon as it is found, not at the next look.

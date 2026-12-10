@@ -37,6 +37,12 @@ const (
 	// Power is a power key that is not the mute. None of the Echos has one (the Show 5's KEY_POWER is
 	// its mute button), so only a device whose codes name it reports it.
 	Power Name = "power"
+
+	// Home, Back and AppSwitch are a tablet's: the Galaxy Tab E's hardware home key and the two touch
+	// keys beside it. No Echo has them, so only a board whose codes name them reports them.
+	Home      Name = "home"
+	Back      Name = "back"
+	AppSwitch Name = "app_switch"
 )
 
 // LongPress is how long a button must be held to count as held rather than pressed, and

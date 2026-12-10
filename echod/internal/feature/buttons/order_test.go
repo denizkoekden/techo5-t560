@@ -14,7 +14,7 @@ func TestOnlyTheButtonsTheBoardHasAreListed(t *testing.T) {
 			t.Errorf("the %s button is listed, though this board has none", n)
 		}
 	}
-	for _, n := range []buttons.Name{buttons.Action, buttons.Mute, buttons.VolumeDown, buttons.VolumeUp, buttons.Power} {
+	for _, n := range all {
 		listed := false
 		for _, o := range order {
 			listed = listed || o == n

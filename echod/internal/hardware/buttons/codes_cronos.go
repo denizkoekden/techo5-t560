@@ -2,6 +2,8 @@
 
 package buttons
 
+import "github.com/HuskerMinion/techo5/echod/internal/layout"
+
 // longHoldAfter is zero: the Show's screen is where pairing and everything else is asked for.
 const longHoldAfter = 0
 
@@ -34,3 +36,24 @@ var codes = map[uint16]Name{
 // PMIC's power key ("rk805 pwrkey", the rk808 driver's name for the whole family) reports KEY_POWER,
 // which would read as the mute, so it is not read.
 var notButtons = map[string]bool{"fts_ts": true, "mtk-pmic-keys": true, "rk805 pwrkey": true}
+
+// The Galaxy Tab E (SM-T560/T561) has the Show's volume keys and a power key in gpio-keys, a hardware
+// home key under the screen (KEY_HOMEPAGE, 172, on sc8830-keypad beside KEY_VOLUMEUP), and two touch
+// keys either side of it that the Zinitix touchscreen reports as keys (KEY_BACK, 158, and
+// KEY_APPSELECT, 580). Read off the tablet's /proc/bus/input/devices, 2026-12-10. The touchscreen
+// stays a device the buttons read: its touches come as BTN_TOUCH and absolute axes, which no code here
+// names, so only the two keys are taken from it.
+const (
+	keyBack      = 158
+	keyHomepage  = 172
+	keyAppSelect = 580
+)
+
+func init() {
+	if !layout.Gtelwifi() {
+		return
+	}
+	codes[keyHomepage] = Home
+	codes[keyBack] = Back
+	codes[keyAppSelect] = AppSwitch
+}
