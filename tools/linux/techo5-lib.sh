@@ -92,6 +92,11 @@ t5_usb_acm() {
 		mkdir -p $G/functions/rndis.usb0
 		[ -e $G/configs/c.1/rndis.usb0 ] || ln -s $G/functions/rndis.usb0 $G/configs/c.1/rndis.usb0
 	fi
+	# NCM where a board asks for it (USB_NCM=<address>): macOS has no RNDIS driver and takes NCM as it
+	# comes. t5_usb_net gives it the address; IPv6 link-local works on it either way.
+	if [ -n "${USB_NCM:-}" ] && mkdir -p $G/functions/ncm.usb1 2>/dev/null; then
+		[ -e $G/configs/c.1/ncm.usb1 ] || ln -s $G/functions/ncm.usb1 $G/configs/c.1/ncm.usb1
+	fi
 	UDC=$(ls /sys/class/udc 2>/dev/null | head -1)
 	if [ -n "$UDC" ]; then
 		echo "$UDC" > $G/UDC && log "usb: gadget bound to $UDC (acm)" || log "usb: bind to $UDC failed"
@@ -108,6 +113,21 @@ t5_usb_acm() {
 # link that address and hand the host one of .2-.9 by DHCP, with no router, so the host's own
 # default route stays where it is. Idempotent. Nothing on devices that do not set USB_RNDIS.
 t5_usb_net() {
+	if [ -n "${USB_NCM:-}" ]; then
+		n=0; nifc=
+		while [ $n -lt 5 ]; do
+			nifc=$(cat /sys/kernel/config/usb_gadget/g1/functions/ncm.usb1/ifname 2>/dev/null)
+			[ -n "$nifc" ] && ip link show "$nifc" >/dev/null 2>&1 && break
+			sleep 1; n=$((n+1))
+		done
+		if [ -n "$nifc" ] && ip link show "$nifc" >/dev/null 2>&1; then
+			ip addr add "$USB_NCM/24" dev "$nifc" 2>/dev/null
+			ip link set "$nifc" up
+			log "usb: $USB_NCM on $nifc (NCM)"
+		else
+			log "usb: no NCM interface"
+		fi
+	fi
 	[ -n "${USB_RNDIS:-}" ] || return 0
 	# The interface appears when the gadget binds; give it a few seconds.
 	n=0; while [ $n -lt 5 ] && ! ip link show usb0 >/dev/null 2>&1 && ! ip link show rndis0 >/dev/null 2>&1; do

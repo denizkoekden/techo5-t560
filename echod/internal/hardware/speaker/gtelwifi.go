@@ -12,6 +12,10 @@ import "github.com/HuskerMinion/techo5/echod/internal/layout"
 // full volume in a listening test, 2026-11-07), headphones at -12 dB (8). The volume curve is
 // applied in software, as on every Show.
 //
+// The SC7730's audio DMA moves 640-byte bursts and its PCM driver takes periods and rings only in
+// whole bursts: 160 frames of 16-bit stereo. The player's 768 is refused (hw_params: EINVAL, seen on
+// the unit), so the ring's period is rounded up to 800 (periodStep).
+//
 // There is no loopback of what plays, so the echo reference is the software one (softRef), and no
 // vendor tuning to read.
 var gtelwifiInit = []kctl{
@@ -36,5 +40,6 @@ func onGtelwifi[T any](gtelwifi, other T) T {
 func init() {
 	if layout.Gtelwifi() {
 		DriverTuning = false
+		periodStep = 160
 	}
 }

@@ -22,6 +22,7 @@
 BB=/bin/busybox.static
 export T5_PRODUCT="Galaxy Tab E Linux"
 export USB_RNDIS=172.16.42.1
+export USB_NCM=10.55.0.1
 
 $BB mount -t proc proc /proc
 $BB mount -t sysfs sysfs /sys
