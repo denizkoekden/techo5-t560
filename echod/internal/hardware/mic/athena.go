@@ -185,6 +185,11 @@ type athenaKernel struct {
 	refRate int
 	// boostDB is added to the microphones after conversion (athenaMicBoostDB on athena).
 	boostDB float64
+	// dcBlock takes the microphones' DC offset away (a first-order high-pass at dcBlockHz) before
+	// the boost: for a codec whose ADC path has no high-pass of its own running (the Galaxy Tab E's
+	// SC2723, which sits about -28 dBFS off zero), where the boost would otherwise lift the offset
+	// to a few dB under full scale.
+	dcBlock bool
 	// micPeriods and refPeriods are the rings' lengths in 10 ms periods; zero is athena's
 	// (athenaMicPeriods, athenaRefPeriods), held to what Amazon's driver set aside.
 	micPeriods, refPeriods int
@@ -463,6 +468,13 @@ type pairedCapture struct {
 	boost          float32
 	meter          athenaMeter
 
+	// dc is the DC blocker's state per microphone (athenaKernel.dcBlock): last input and output,
+	// and how many samples the channel has had since the stream started (dcSettleSec of them are
+	// silence while the bias settles).
+	dcX, dcY [maxMics]float32
+	dcN      [maxMics]int
+	dcR      float32
+
 	// inStream: the reference is the microphone stream's own streamRef channels, routed at open.
 	inStream bool
 
@@ -671,6 +683,7 @@ func (c *pairedCapture) restart() error {
 	for _, d := range c.micDec {
 		d.Reset()
 	}
+	c.dcN = [maxMics]int{}
 	for _, d := range c.refDec {
 		if d != nil {
 			d.Reset()
@@ -823,6 +836,44 @@ func (c *pairedCapture) lost(err error) error {
 	return alsa.ErrOverrun
 }
 
+// dcBlockHz is where the DC blocker (athenaKernel.dcBlock) turns: well under speech, over the
+// microphone bias's slow wander. dcSettleSec is how long a started stream stays silent with it: the
+// Galaxy Tab E's microphone swings to full scale for about 0.3 s while its bias settles.
+const (
+	dcBlockHz   = 10.0
+	dcSettleSec = 0.4
+)
+
+// dc is one sample of channel ch through the DC blocker, or x itself where the board has none:
+// y[n] = x[n] - x[n-1] + R*y[n-1]. A channel's first sample only sets the state, so the offset is not
+// a step into the filter, and the first dcSettleSec after a start come out silent while it runs.
+func (c *pairedCapture) dc(ch int, x float32) float32 {
+	if !c.k.dcBlock {
+		return x
+	}
+	rate := c.micRate
+	if rate <= 0 {
+		rate = Rate
+	}
+	if c.dcR == 0 {
+		c.dcR = float32(1 - 2*math.Pi*dcBlockHz/float64(rate))
+	}
+	n := c.dcN[ch]
+	if n < math.MaxInt32 {
+		c.dcN[ch]++
+	}
+	if n == 0 {
+		c.dcX[ch], c.dcY[ch] = x, 0
+		return 0
+	}
+	y := x - c.dcX[ch] + c.dcR*c.dcY[ch]
+	c.dcX[ch], c.dcY[ch] = x, y
+	if n < int(dcSettleSec*float64(rate)) {
+		return 0
+	}
+	return y
+}
+
 // convert decimates what Read gathered, mics and ref (nil without a reference), into out. The sizes
 // agree: every output frame is a whole number of input frames on each.
 func (c *pairedCapture) convert(out, mics, ref []byte) {
@@ -841,7 +892,7 @@ func (c *pairedCapture) convert(out, mics, ref []byte) {
 	if c.micDec == nil { // the converter's own 16 kHz: a frame in is a frame out
 		for at := 0; at+step <= len(mics) && f < frames; at, f = at+step, f+1 {
 			for ch := range c.k.mics() {
-				y := sample(mics[at+width*ch:]) / c.k.micFull * c.boost
+				y := c.dc(ch, sample(mics[at+width*ch:])/c.k.micFull) * c.boost
 				putS24(out[f*frameBytes+3*ch:], y)
 				c.meter.mic[ch] += float64(y) * float64(y)
 				c.meter.micPeak[ch] = max(c.meter.micPeak[ch], abs32(y))
@@ -851,7 +902,7 @@ func (c *pairedCapture) convert(out, mics, ref []byte) {
 	for at := 0; c.micDec != nil && at+step <= len(mics) && f < frames; at += step {
 		var ready bool
 		for ch, d := range c.micDec {
-			x := sample(mics[at+width*ch:]) / c.k.micFull
+			x := c.dc(ch, sample(mics[at+width*ch:])/c.k.micFull)
 			y, ok := d.Push(x * c.boost)
 			if ok {
 				putS24(out[f*frameBytes+3*ch:], y)

@@ -14,6 +14,10 @@ import "github.com/HuskerMinion/techo5/echod/internal/layout"
 // steps of 0.75 dB), which the mainline HAL and PipeWire found the quiet microphone needs (speech at
 // 30-40 cm around -30 to -40 dBFS RMS, peaks at -14 dBFS).
 //
+// The ADC path's own high-pass (the VBC's AD EQ) is not set up by the kernel, and the microphone sits
+// about -28 dBFS off zero (-1300 of 32768, measured on the unit): dcBlock takes it away before the
+// leveling's boost. Opening the stream also gives a thump of about 0.3 s while the bias settles.
+//
 // The card is read at 48 kHz, which every path of the VBC takes, and brought down to 16. It has no
 // loopback of what plays, so the echo reference is the software one, made from what the speaker
 // sent (lib/echoref).
@@ -31,6 +35,7 @@ var gtelwifiKernel = athenaKernel{
 		{"ADC Digital Capture Volume", 37},
 	},
 	softRef:    true,
+	dcBlock:    true,
 	micRates:   []int{48000},
 	micPeriods: 8,
 }
