@@ -9,8 +9,7 @@ It runs on my own 32-bit mainline kernel, [gtelwifi-mainline](https://github.com
 (Linux 7.3), which runs the Show's 32-bit userland natively. The board is `gtelwifi`, read from the
 device tree (`samsung,gtelwifi`; the SM-T561's tree carries it too).
 
-Status: **not booted yet.** `echod` knows the board and the boot image builds; the store's `/init`,
-the store image and the installer are still to come. This port is written with the help of an AI assistant (Claude).
+Status: **not booted yet.** Kernel, slot rootfs and store build; nothing has run on a tablet. This port is written with the help of an AI assistant (Claude).
 
 ## What the profile sets
 
@@ -42,8 +41,29 @@ not in a slot: the kernel stays in KERNEL across rootfs updates, and no publishe
 the unit's files. `gtelwifi-modprobe` loads from there, for `device.conf` and for the kernel's own
 requests.
 
-The store's own `/init` (`tools/linux/gtelwifi/init`, picking a slot as on the Skylight) and the store
-image are still to be written.
+## Building a bench unit
+
+1. Kernel: `kernel/build.sh <linux> <gtelwifi-mainline> <out>` gives `boot-gtelwifi.img` and the
+   modules (`modules/lib/modules/<release>`; tar them as `lib/...`).
+2. Daemon: in `echod`, `GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 go build ./cmd/echod`.
+3. Slot rootfs: `bench-rootfs.sh -r rootfs-<version>.tar.gz -d echod-arm -o rootfs-gtelwifi.tar.gz`
+   (a released Show rootfs with this board's overlay and daemon).
+4. Store: `mkstore.sh -b techo5-store-skylight-<version>.img.gz -r rootfs-gtelwifi.tar.gz -m modules.tar.gz
+   -k <authorized_keys>|none -F <unit firmware> -o store.img`. The rescue environment is taken from a
+   released store; `/init` is `init` here (the Skylight's, on SYSTEM and userdata, with no kernel
+   rollback and nothing written to any other partition).
+
+## Installing (from TWRP)
+
+Only KERNEL, SYSTEM and userdata are written; RECOVERY keeps TWRP, and the bootloader, PARAM, EFS and
+the partition table are never touched. With the tablet in TWRP:
+
+    adb push boot-gtelwifi.img store.img /tmp/
+    dd if=/tmp/boot-gtelwifi.img of=/dev/block/by-name/KERNEL   # or the mmcblk0p<n> named KERNEL
+    dd if=/tmp/store.img of=/dev/block/by-name/SYSTEM bs=1M
+    mke2fs -t ext4 -L userdata /dev/block/by-name/userdata       # Android's data is lost
+
+Back to Android: flash a LineageOS update zip from TWRP.
 
 ## Not checked yet (needs the tablet)
 
@@ -69,3 +89,5 @@ wired to the SoC); only whether USB power is there is logged.
   `techo5-gtelwifi.config` (over gtelwifi-mainline's `buildkit/gtelwifi.config`), `initramfs/init`
   (mount the store named SYSTEM read-only, switch to its `/init`; without one, restart into recovery).
 - `overlay/`: the board's `device.conf`, `gtelwifi-power` and `gtelwifi-modprobe`.
+- `init`: the store's `/init`; `mkstore.sh`: the store image; `bench-rootfs.sh`: a slot rootfs from a
+  released one.

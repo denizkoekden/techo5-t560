@@ -7,7 +7,9 @@
 # (/proc/sys/kernel/modprobe): brcmfmac asks for its vendor part, brcmfmac-cyw, while it probes.
 #
 # Usage, as the kernel calls modprobe: gtelwifi-modprobe [-q] [--] <name>
+# From a slot the store is /store; in the rescue environment it is the root itself.
 D=/store/lib/modules/$(uname -r)
+[ -d "$D" ] || D=/lib/modules/$(uname -r)
 name=
 for a; do case "$a" in -*) ;; *) name=$a ;; esac; done
 [ -n "$name" ] && [ -r "$D/modules.dep" ] || exit 1
