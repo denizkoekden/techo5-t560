@@ -35,7 +35,16 @@ Nothing is repartitioned. Samsung's sboot starts the boot image in `KERNEL` and 
 the Skylight. `userdata` holds TECHO5's data. `RECOVERY` keeps TWRP as the way back to Android.
 The partitions are found by name only (`overlay/etc/techo5/device.conf`).
 
-The Wi-Fi NVRAM and the Bluetooth patch file are the unit's own and are never published.
+The Wi-Fi NVRAM and the Bluetooth patch file are the unit's own and are never published. Both
+drivers are built in and load their files at probe, while the initramfs is still root: whether the
+unit's boot image carries them or the drivers are rebound after the switch is not settled yet.
+
+## Not checked yet (needs the tablet)
+
+- which way the tablet hangs, and so whether the touch needs `turnedOver`;
+- the DRM rotation `screen/handoff.go` picks for an 800x1280 panel (270);
+- the power key as mute: nothing else may act on `KEY_POWER` in the image;
+- microphone and speaker levels under `echod`'s software volume curve.
 
 ## Files
 

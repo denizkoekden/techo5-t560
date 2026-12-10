@@ -63,7 +63,7 @@ const (
 // device's built-in radio (radio.control), on the Shows and the Spot, and "look1", picture layouts
 // (canvas root blocks on screen.face or screen.full pages, "looks": true), and "mic1", room audio
 // (mic.listen, docs/mic1-plan.md), on every device, and "boards2", naming a board added to Boards
-// after the first list (newerBoards: the ThinkSmart View, the Dot 4 and the Dot 5), which an older
+// after the first list (newerBoards: the ThinkSmart View, the Dot 4, the Dot 5 and the Galaxy Tab E), which an older
 // device would refuse the whole catalog for. A version that
 // requires anything else is for a newer TECHO5, and is skipped. Each feature here is a field a version may use only when it requires the
 // feature: a device before stage 2 does not know the screen capability, and would refuse the catalog.
@@ -340,7 +340,7 @@ var Families = []string{"show", "spot", "dot"}
 
 // Boards are the boards a version can name, by family.
 var Boards = map[string][]string{
-	"show": {"cronos", "checkers", "crown", "athena", "skylight", "thinksmart"},
+	"show": {"cronos", "checkers", "crown", "athena", "skylight", "thinksmart", "gtelwifi"},
 	"spot": {"rook"},
 	"dot":  {"biscuit", "radar", "donut", "cupcake", "brownie", "cannoli"},
 }
@@ -348,7 +348,7 @@ var Boards = map[string][]string{
 // newerBoards joined Boards after devices shipped with the first list. A device from before them
 // refuses a catalog that has a version naming one, so such a version requires featureBoards2 and an
 // older device skips just that version.
-var newerBoards = []string{"thinksmart", "brownie", "cannoli"}
+var newerBoards = []string{"thinksmart", "brownie", "cannoli", "gtelwifi"}
 
 // featureBoards2 is the feature a version requires when it names one of newerBoards.
 const featureBoards2 = "boards2"
