@@ -1,24 +1,27 @@
 #!/bin/bash
 # bench-rootfs.sh — a Galaxy Tab E slot rootfs for the bench, from a released Show rootfs.
 #
-#   bench-rootfs.sh -r <rootfs-<version>.tar.gz> -d <echod-arm> -o <rootfs-gtelwifi.tar.gz>
+#   bench-rootfs.sh -r <rootfs-<version>.tar.gz> -d <echod-arm> [-g <techo5-mesa-arm-lima.tar.gz>]
+#                   -o <rootfs-gtelwifi.tar.gz>
 #
 # The released rootfs is the Show's (Alpine armv7, the userland and its programs). This lays this
 # tree's rootfs files and the board's overlay (tools/linux/gtelwifi/overlay: device.conf,
 # gtelwifi-power, gtelwifi-modprobe) over it and puts in a daemon that knows the board (-d, built from
 # this tree: GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 go build ./cmd/echod). Until a release carries
 # an arm-gtelwifi rootfs (deploy-rootfs.sh with DEVICE_OVERLAY=tools/linux/gtelwifi/overlay), this is
-# how one is made. Linux, as root or in a user namespace (owners are kept).
+# how one is made. -g lays a lima Mesa (build-mesa.sh arm --lima) over the released one, which is
+# panfrost's and leaves the GPU helper without a device on the board's Mali-400. Linux, as root or in a user namespace (owners are kept).
 set -euo pipefail
 umask 022
 HERE=$(cd "$(dirname "$0")" && pwd)
 LINUX=$(cd "$HERE/.." && pwd)
-IN=; DAEMON=; OUT=
+IN=; DAEMON=; OUT=; MESA=
 while [ $# -gt 0 ]; do
 	case "$1" in
 	-r) IN=$2; shift 2;;
 	-d) DAEMON=$2; shift 2;;
 	-o) OUT=$2; shift 2;;
+	-g) MESA=$2; shift 2;;
 	*) echo "bench-rootfs: unknown argument $1" >&2; exit 1;;
 	esac
 done
@@ -44,8 +47,12 @@ done
 chmod 755 "$R/usr/local/sbin/gtelwifi-power" "$R/usr/local/sbin/gtelwifi-modprobe"
 chmod 644 "$R/etc/techo5/device.conf"
 install -m 755 "$DAEMON" "$R/usr/local/bin/techo5"
+if [ -n "$MESA" ]; then
+	tar -tzf "$MESA" | grep -q 'libgallium' || { echo "bench-rootfs: $MESA is not a Mesa build" >&2; exit 1; }
+	tar -xzf "$MESA" -C "$R" --no-same-owner
+fi
 was=$(cat "$R/etc/techo5-release" 2>/dev/null || true)
-echo "$was; Galaxy Tab E bench: daemon $(sha256sum "$DAEMON" | cut -c1-12), overlay $(date -u '+%Y-%m-%dT%H:%MZ')" > "$R/etc/techo5-release"
+echo "$was; Galaxy Tab E bench: daemon $(sha256sum "$DAEMON" | cut -c1-12), ${MESA:+mesa $(basename "$MESA"), }overlay $(date -u '+%Y-%m-%dT%H:%MZ')" > "$R/etc/techo5-release"
 grep -qx 'T5_BOARD=gtelwifi' "$R/etc/techo5/device.conf"
 tar -C "$R" --numeric-owner -czf "$OUT" .
 echo "bench-rootfs: $OUT ($(du -h "$OUT" | cut -f1))"

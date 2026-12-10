@@ -1,23 +1,33 @@
 #!/bin/sh
 # Battery care for a Galaxy Tab E that hangs on a wall on a power bank (device.conf starts it).
 #
-# Charge limit: the SMB358 charger (gtelwifi-mainline patch 0026) stops charging on
-# charge_behaviour=inhibit-charge and keeps running the tablet from USB, so the cell can sit at a
-# partial charge instead of at 100 % for months.
+# Charge limit, held: the SMB358 charger has no power path (the system hangs on the battery), so
+# switching charging off (charge_behaviour=inhibit-charge) does not run the tablet from USB: the
+# cell carries the whole load (about -340 mA, screen on) until charging starts again, cycling it
+# all day, and a power bank sees no load and may switch itself off. Instead the charger's float
+# voltage is lowered to HOLD_UV (constant_charge_voltage, gtelwifi-mainline patch 0129): it stays
+# in constant voltage, feeds the tablet from USB and the cell rests at that voltage (4.0 V is about
+# 70 %). Only on a kernel without that is the cell kept between the limits below by switching
+# charging off and on.
 #
 # The fuel gauge's percentage is not to be trusted on its own (it can read 100 % for a long time and
 # then fall away, and units have shut down at an indicated 30 %), so every decision also looks at the
 # cell voltage, which the gauge measures directly:
 #   - charging stops only when both say full enough (CHARGE_STOP % and STOP_UV);
 #   - it starts again when either says low (CHARGE_START %, or below START_UV);
-#   - with no USB power, the tablet powers off cleanly when the percentage reaches POWEROFF_AT or the
-#     voltage stays below OFF_UV for two readings in a row (one reading can sag under load). A deep
-#     discharge left one unit unable to start until its battery was unplugged; a power bank running
-#     dry is exactly that case.
+#   - the tablet powers off cleanly when the voltage stays below OFF_UV for two readings in a row (one
+#     reading can sag under load), with USB power too: a source too weak for the load (a computer's
+#     port, where the charger's input current detection settles at 500 mA, or a power bank going
+#     flat) drains the cell with USB online. Without USB power the percentage reaching POWEROFF_AT
+#     does it as well. A deep discharge left one unit unable to start until its battery was
+#     unplugged; a power bank running dry is exactly that case.
+#   - while held, a cell that keeps discharging with USB online (the input not carrying the load) is
+#     logged, and logged again when it stops.
 #
 # Neither the power bank's charge nor the input voltage can be read: the SMB358 has no ADC and the SoC
 # does not see VBUS. Only whether USB power is there (online) is known, and it is logged when it
 # changes.
+HOLD_UV=${HOLD_UV:-4000000}
 CHARGE_STOP=${CHARGE_STOP:-80}
 CHARGE_START=${CHARGE_START:-75}
 STOP_UV=${STOP_UV:-4000000}
@@ -43,7 +53,22 @@ set_behaviour() {
 	grep -q "\[$1\]" "$USB/charge_behaviour" 2>/dev/null && return
 	echo "$1" > "$USB/charge_behaviour" && log "charging $1 at $cap %, $((uv / 1000)) mV"
 }
-log "charge limit $CHARGE_START-$CHARGE_STOP % ($((START_UV / 1000))-$((STOP_UV / 1000)) mV), power off at $POWEROFF_AT % or $((OFF_UV / 1000)) mV without USB"
+# Held when the charger takes a float voltage; read back, since the register has 20 mV steps.
+hold() {
+	[ "$(cat "$USB/online" 2>/dev/null)" = 1 ] || return 0
+	cur=$(cat "$USB/constant_charge_voltage" 2>/dev/null)
+	[ "$cur" = "$held" ] && [ -n "$held" ] && return 0
+	echo "$HOLD_UV" > "$USB/constant_charge_voltage" 2>/dev/null || return 1
+	held=$(cat "$USB/constant_charge_voltage" 2>/dev/null)
+	log "charger float held at $((held / 1000)) mV (cell $(($(cat "$BAT/voltage_now") / 1000)) mV)"
+}
+held= HOLD= drain=0
+if [ -w "$USB/constant_charge_voltage" ] && hold; then
+	HOLD=1
+	log "charge held at $((HOLD_UV / 1000)) mV, power off under $((OFF_UV / 1000)) mV or at $POWEROFF_AT % without USB"
+else
+	log "charge limit $CHARGE_START-$CHARGE_STOP % ($((START_UV / 1000))-$((STOP_UV / 1000)) mV), power off under $((OFF_UV / 1000)) mV or at $POWEROFF_AT % without USB"
+fi
 was= low=0
 while :; do
 	cap=$(cat "$BAT/capacity" 2>/dev/null)
@@ -53,15 +78,29 @@ while :; do
 		[ -n "$was" ] && log "USB power $([ "$online" = 1 ] && echo back || echo gone) at $cap %, $((uv / 1000)) mV"
 		was=$online
 	fi
+	if [ -n "$HOLD" ]; then
+		set_behaviour auto
+		hold
+		ua=$(cat "$BAT/current_now" 2>/dev/null)
+		if [ "$online" = 1 ] && num "${ua#-}" && [ "$ua" -lt -50000 ]; then
+			drain=$((drain + 1))
+			[ "$drain" = 10 ] && log "USB power does not carry the load: the battery gives $((-ua / 1000)) mA at $(($(cat "$BAT/voltage_now") / 1000)) mV"
+		else
+			[ "$drain" -ge 10 ] && log "USB power carries the load again"
+			drain=0
+		fi
+	fi
 	if num "$cap" && num "$uv"; then
-		if [ "$cap" -le "$CHARGE_START" ] || [ "$uv" -lt "$START_UV" ]; then
+		if [ -n "$HOLD" ]; then
+			:
+		elif [ "$cap" -le "$CHARGE_START" ] || [ "$uv" -lt "$START_UV" ]; then
 			set_behaviour auto
 		elif [ "$cap" -ge "$CHARGE_STOP" ] && [ "$uv" -ge "$STOP_UV" ]; then
 			set_behaviour inhibit-charge
 		fi
-		if [ "$online" != 1 ] && [ "$uv" -lt "$OFF_UV" ]; then low=$((low + 1)); else low=0; fi
-		if [ "$online" != 1 ] && { [ "$cap" -le "$POWEROFF_AT" ] || [ "$low" -ge 2 ]; }; then
-			log "battery at $cap %, $((uv / 1000)) mV without USB power: powering off"
+		if [ "$uv" -lt "$OFF_UV" ]; then low=$((low + 1)); else low=0; fi
+		if [ "$low" -ge 2 ] || { [ "$online" != 1 ] && [ "$cap" -le "$POWEROFF_AT" ]; }; then
+			log "battery at $cap %, $((uv / 1000)) mV $([ "$online" = 1 ] && echo "with USB power too weak" || echo "without USB power"): powering off"
 			sync
 			poweroff
 			exit 0

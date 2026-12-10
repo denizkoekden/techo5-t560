@@ -7,7 +7,7 @@
 # container builds those two tools first, with LLVM, and then the libraries with them and without
 # it. LLVM never leaves the container.
 #
-#   tools/linux/build-mesa.sh [arm|arm64] [--kbase] [--cross]
+#   tools/linux/build-mesa.sh [arm|arm64] [--kbase] [--cross] [--lima]
 #
 # arm (the default) is the armv7 userspace every image runs, athena's on its 64-bit kernel too
 # (panfrost's ioctls are the same for a 32-bit caller); arm64 is for a 64-bit root filesystem. Runs
@@ -23,6 +23,11 @@
 # output is then bin/techo5-mesa-<arch>-kbase.tar.gz, so that it is never taken for the other: the
 # patches leave the DRM path as it was, but only the kbase path has been run with them.
 #
+# --lima builds lima instead of panfrost, for the Galaxy Tab E's Mali-400 MP2 (bin/techo5-mesa-<arch>-
+# lima.tar.gz). Its display, sprd-dispc, is one Mesa does not name; the pipe loader takes any such
+# display through kmsro, which renders on the lima render node. Lima compiles no OpenCL C, so the
+# tools stage with LLVM is left out.
+#
 # --cross builds for arm on an x86_64 machine with no emulation, ten minutes instead of an hour: an
 # x86_64 Alpine container with clang and lld (mesa-armv7-cross.ini), and an armv7 sysroot filled from
 # Alpine's armv7 packages, none of which is run. clang, unlike GCC, cannot turn NEON on for the one
@@ -30,13 +35,14 @@
 # has it.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
-ARCH=arm KBASE= CROSS=
+ARCH=arm KBASE= CROSS= LIMA=
 for arg in "$@"; do
 	case "$arg" in
 	arm|arm64) ARCH=$arg;;
 	--kbase) KBASE=1;;
 	--cross) CROSS=1;;
-	*) echo "usage: $0 [arm|arm64] [--kbase] [--cross]" >&2; exit 1;;
+	--lima) LIMA=1;;
+	*) echo "usage: $0 [arm|arm64] [--kbase] [--cross] [--lima]" >&2; exit 1;;
 	esac
 done
 case "$ARCH" in
@@ -47,18 +53,19 @@ if [ -n "$CROSS" ]; then
 	[ "$ARCH" = arm ] || { echo "$0: --cross builds arm only" >&2; exit 1; }
 	PLATFORM=linux/amd64 IMAGE=docker.io/amd64/alpine:3.24
 fi
-OUT=techo5-mesa-$ARCH${KBASE:+-kbase}.tar.gz
+[ -z "$LIMA" ] || [ -z "$KBASE" ] || { echo "$0: --kbase is panfrost's" >&2; exit 1; }
+OUT=techo5-mesa-$ARCH${KBASE:+-kbase}${LIMA:+-lima}.tar.gz
 # The architecture's own Alpine image: a plain alpine tag pulled for one platform would stand in for
 # the other, and the build would come out for the wrong one.
 VERSION=26.1.6
 SHA512=6746b73f5b87e8ff3723eee586b4b5f033dbe6d13cd0309d743b7fa484c350268859ec8ff21aadcbca7a04070cdaa7828146dd28dde4b1935bb879891d687f0b
 mkdir -p "$ROOT/bin"
 docker run --rm --platform "$PLATFORM" -e VERSION="$VERSION" -e SHA512="$SHA512" -e ARCH="$ARCH" -e KBASE="$KBASE" \
-	-e CROSS="$CROSS" -e OUT="$OUT" -v "$ROOT/bin:/out" -v "$ROOT/tools/linux/patches/mesa:/patches:ro" \
+	-e LIMA="$LIMA" -e CROSS="$CROSS" -e OUT="$OUT" -v "$ROOT/bin:/out" -v "$ROOT/tools/linux/patches/mesa:/patches:ro" \
 	-v "$ROOT/tools/linux/mesa-armv7-cross.ini:/cross.ini:ro" "$IMAGE" sh -ec '
 	apk add -q --no-cache build-base meson samurai pkgconf python3 py3-mako py3-yaml py3-packaging \
-		bison flex glslang libdrm-dev expat-dev zlib-dev zstd-dev elfutils-dev curl xz tar patch \
-		llvm-dev clang-dev libclc-dev spirv-llvm-translator-dev spirv-tools-dev >/dev/null
+		bison flex glslang libdrm-dev expat-dev zlib-dev zstd-dev elfutils-dev curl xz tar patch >/dev/null
+	[ -n "$LIMA" ] || apk add -q --no-cache llvm-dev clang-dev libclc-dev spirv-llvm-translator-dev spirv-tools-dev >/dev/null
 	cd /tmp
 	curl -fsSLO --retry 3 --retry-all-errors "https://mesa.freedesktop.org/archive/mesa-$VERSION.tar.xz"
 	echo "$SHA512  mesa-$VERSION.tar.xz" | sha512sum -c -
@@ -86,6 +93,10 @@ docker run --rm --platform "$PLATFORM" -e VERSION="$VERSION" -e SHA512="$SHA512"
 	# (clang has no such dialect for 32-bit ARM to begin with, and in a cross build the tools built
 	# first are for the build machine.)
 	[ "$ARCH" = arm ] && [ -z "$CROSS" ] && export CFLAGS="-mtls-dialect=gnu" CXXFLAGS="-mtls-dialect=gnu"
+	DRIVERS=panfrost CLC="-Dmesa-clc=system -Dprecomp-compiler=system"
+	if [ -n "$LIMA" ]; then
+		DRIVERS=lima CLC="-Dmesa-clc=auto -Dprecomp-compiler=auto"
+	else
 	meson setup tools --prefix=/usr --buildtype=release -Dgallium-drivers=panfrost -Dvulkan-drivers= \
 		-Dplatforms= -Degl=disabled -Dgbm=disabled -Dopengl=false -Dgles1=disabled -Dgles2=disabled \
 		-Dglx=disabled -Dllvm=enabled -Dmesa-clc=enabled -Dinstall-mesa-clc=true \
@@ -98,10 +109,11 @@ docker run --rm --platform "$PLATFORM" -e VERSION="$VERSION" -e SHA512="$SHA512"
 	# found it; the tools above still run on both, so their packages stay and only SPIRV-Tools is hidden.
 	# (A cross build looks for its libraries under /sysroot, where it is not.)
 	mkdir -p /tmp/hidden && mv /usr/lib/pkgconfig/SPIRV-Tools*.pc /tmp/hidden/
+	fi
 	meson setup build $CROSS_FILE --prefix=/usr --buildtype=release -Db_ndebug=true \
-		-Dgallium-drivers=panfrost -Dvulkan-drivers= -Dllvm=disabled -Dplatforms= \
+		-Dgallium-drivers=$DRIVERS -Dvulkan-drivers= -Dllvm=disabled -Dplatforms= \
 		-Degl=enabled -Dgles1=disabled -Dgles2=enabled -Dopengl=true -Dglx=disabled -Dgbm=enabled \
-		-Dmesa-clc=system -Dprecomp-compiler=system \
+		$CLC \
 		-Dvalgrind=disabled -Dlibunwind=disabled -Dzstd=enabled \
 		-Dtools= -Dbuild-tests=false >/tmp/meson.log 2>&1 || { tail -25 /tmp/meson.log; exit 1; }
 	ninja -C build >/tmp/ninja.log 2>&1 || { grep -i -B2 -A8 -m3 error /tmp/ninja.log; exit 1; }

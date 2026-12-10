@@ -9,8 +9,9 @@ It runs on my own 32-bit mainline kernel, [gtelwifi-mainline](https://github.com
 (Linux 7.3), which runs the Show's 32-bit userland natively. The board is `gtelwifi`, read from the
 device tree (`samsung,gtelwifi`; the SM-T561's tree carries it too).
 
-Status: **runs on an SM-T560 (bench unit).** Screen (drawn on the CPU cores; the GPU helper's Mesa has
-no lima yet), touch, microphone, speaker, Wi-Fi (WPA2), Bluetooth and the Bluetooth proxy work, and
+Status: **runs on an SM-T560 (bench unit).** Screen (drawn by the Mali-400 through lima when the slot carries
+a lima Mesa, `bench-rootfs.sh -g`; the released rootfs's Mesa is panfrost's, and then the cores draw),
+touch, microphone, speaker, Wi-Fi (WPA2), Bluetooth and the Bluetooth proxy work, and
 Home Assistant adopts it as an ESPHome device. Not tried on an SM-T561. This port is written with the help of an AI assistant (Claude).
 
 ## What the profile sets
@@ -86,14 +87,23 @@ address in `USB_NCM` once the host has one in its /24. Linux and Windows hosts a
 
 ## Battery on the wall
 
-`usr/local/sbin/gtelwifi-power` (started by `device.conf`) keeps the battery between 75 and 80 %
-through the SMB358's `charge_behaviour` (`inhibit-charge` stops charging; on an SM-T560 the charger
-then reports "Not charging" and the tablet stays up on USB). The gauge's percentage is not trusted
-alone: charging stops only when the percentage and the cell voltage (4.0 V) both say full, and starts
-when either is low (75 %, 3.9 V). Without USB power it powers the tablet off cleanly at 3 % or below
-3.5 V. Whether a power bank carries the whole load with charging stopped, and how long it lasts, is
-still to be measured. The power bank's own charge cannot be read (no ADC on the charger, VBUS not
-wired to the SoC); only whether USB power is there is logged.
+`usr/local/sbin/gtelwifi-power` (started by `device.conf`) holds the battery at 4.0 V (about 70 %)
+with USB power on. The SMB358 has no power path: the system hangs on the battery, so stopping the
+charging (`charge_behaviour` = `inhibit-charge`) leaves the cell carrying the whole load, measured on
+an SM-T560 at about 330 mA with the screen on and 155 mA with the backlight off, although the input
+is online. That would cycle the cell all day, and a power bank would see no load and might switch
+itself off. Instead the charger's float voltage is lowered (`constant_charge_voltage`, which
+gtelwifi-mainline's patch 0129 makes writable) with termination off: the charger stays in constant
+voltage and feeds the tablet from USB. On a kernel without that patch, the script falls back to the
+old 75-80 % limit by stopping and starting the charging (the gauge's percentage is not trusted alone:
+the cell voltage, 3.9-4.0 V, has to agree).
+
+The input has to carry the load for this, about 1.3 W with the screen on. A computer's USB port does
+not: the charger's input current detection settles at 500 mA there and the battery still gives
+130-170 mA. The script logs when the battery keeps discharging with USB online, and powers the tablet
+off cleanly below 3.5 V, with USB power or without (and at 3 % without). Whether a given power bank
+carries the load, and for how long, is to be measured with that power bank. Its own charge cannot be
+read (no ADC on the charger, VBUS not wired to the SoC); only whether USB power is there is logged.
 
 ## Files
 
