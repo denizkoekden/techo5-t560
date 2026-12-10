@@ -55,6 +55,10 @@ requests.
 
 ## Installing (from TWRP)
 
+A first install goes in two steps: the boot image alone first, with Android still in SYSTEM. Its
+initramfs finds no store there and restarts into recovery by itself, which shows the kernel, the
+initramfs and the way back work before anything else is written. Then the store and userdata.
+
 Only KERNEL, SYSTEM and userdata are written; RECOVERY keeps TWRP, and the bootloader, PARAM, EFS and
 the partition table are never touched. With the tablet in TWRP:
 

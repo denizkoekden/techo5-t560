@@ -56,7 +56,9 @@ esac
 t5_usb_acm() {
 	A=/sys/class/android_usb/android0
 	G=/sys/kernel/config/usb_gadget/g1
-	if [ -d $A ]; then
+	# The legacy android_usb gadget has its functions file. A mainline kernel may have the class for
+	# Android's USB service alone (gtelwifi-mainline: android0 with a read-only state): configfs then.
+	if [ -d $A ] && [ -e $A/functions ]; then
 		[ "$(cat $A/functions 2>/dev/null)" = acm ] && [ "$(cat $A/enable 2>/dev/null)" = 1 ] && return 0
 		echo 0 > $A/enable
 		echo 1d6b > $A/idVendor

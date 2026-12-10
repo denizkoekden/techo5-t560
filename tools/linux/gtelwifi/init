@@ -237,7 +237,7 @@ crumb "rescue: USB up ($(ip -4 addr 2>/dev/null | grep -c 'inet ') addresses)"
 # $LOGDIR/wpa_supplicant.conf, or one written into it later (t5_wifi_watch).
 printf %s /lib/firmware > /sys/module/firmware_class/parameters/path 2>/dev/null
 [ -x /usr/local/sbin/gtelwifi-modprobe ] && echo /usr/local/sbin/gtelwifi-modprobe > /proc/sys/kernel/modprobe
-[ -x /usr/local/sbin/gtelwifi-modprobe ] && /usr/local/sbin/gtelwifi-modprobe brcmfmac
+[ -x /usr/local/sbin/gtelwifi-modprobe ] && /usr/local/sbin/gtelwifi-modprobe brcmfmac feature_disable=0x2000
 (
 	t5_wifi_conf $LOGDIR/wpa_supplicant.conf
 	if t5_wifi_up builtin $LOGDIR/wpa_supplicant.conf; then

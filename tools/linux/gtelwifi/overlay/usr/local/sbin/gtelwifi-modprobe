@@ -6,12 +6,18 @@
 # ones that match the kernel it runs on. device.conf points the kernel's own module requests here
 # (/proc/sys/kernel/modprobe): brcmfmac asks for its vendor part, brcmfmac-cyw, while it probes.
 #
-# Usage, as the kernel calls modprobe: gtelwifi-modprobe [-q] [--] <name>
+# Usage, as the kernel calls modprobe: gtelwifi-modprobe [-q] [--] <name> [param=value ...]
+# (the parameters go to <name> itself, not to what it depends on)
 # From a slot the store is /store; in the rescue environment it is the root itself.
 D=/store/lib/modules/$(uname -r)
 [ -d "$D" ] || D=/lib/modules/$(uname -r)
-name=
-for a; do case "$a" in -*) ;; *) name=$a ;; esac; done
+name=; params=
+for a; do
+	case "$a" in
+	-*) ;;
+	*) if [ -z "$name" ]; then name=$a; else params="$params $a"; fi ;;
+	esac
+done
 [ -n "$name" ] && [ -r "$D/modules.dep" ] || exit 1
 
 # The modules.dep line for a module name; names and file names differ only in - and _.
@@ -31,6 +37,7 @@ load() {
 		n=$(basename "$d"); n=${n%%.ko*}
 		loaded "$n" || insmod "$D/$d" || return 1
 	done
-	insmod "$D/${l%%:*}"
+	# shellcheck disable=SC2086 # the parameters are words
+	insmod "$D/${l%%:*}" $params
 }
 load "$name"

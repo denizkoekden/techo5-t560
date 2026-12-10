@@ -31,6 +31,11 @@ R=$W/root; mkdir -p "$R"
 tar -xzpf "$IN" -C "$R"
 [ -e "$R/etc/techo5/boot.sh" ] && [ -e "$R/usr/local/bin/techo5" ] || { echo "bench-rootfs: $IN is not a TECHO5 rootfs" >&2; exit 1; }
 cp -r "$LINUX/rootfs/." "$R/"
+# The shell library and the slot tools from this tree too, as mkrootfs.sh installs them.
+install -m 644 "$LINUX/techo5-lib.sh" "$R/lib/techo5-lib.sh"
+install -m 755 "$LINUX/slotctl" "$R/usr/local/sbin/slotctl"
+install -m 755 "$LINUX/bootctl" "$R/usr/local/sbin/bootctl"
+sed -i 's/\r$//' "$R/lib/techo5-lib.sh" "$R/usr/local/sbin/slotctl" "$R/usr/local/sbin/bootctl"
 cp -r "$HERE/overlay/." "$R/"
 # Line endings and modes as deploy-rootfs.sh leaves them: scripts executable, LF only.
 for f in "$R/etc/techo5/device.conf" "$R/usr/local/sbin/gtelwifi-power" "$R/usr/local/sbin/gtelwifi-modprobe"; do
