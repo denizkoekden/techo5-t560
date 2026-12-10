@@ -9,7 +9,9 @@ It runs on my own 32-bit mainline kernel, [gtelwifi-mainline](https://github.com
 (Linux 7.3), which runs the Show's 32-bit userland natively. The board is `gtelwifi`, read from the
 device tree (`samsung,gtelwifi`; the SM-T561's tree carries it too).
 
-Status: **not booted yet.** Kernel, slot rootfs and store build; nothing has run on a tablet. This port is written with the help of an AI assistant (Claude).
+Status: **runs on an SM-T560 (bench unit).** Screen (drawn on the CPU cores; the GPU helper's Mesa has
+no lima yet), touch, microphone, speaker, Wi-Fi (WPA2), Bluetooth and the Bluetooth proxy work, and
+Home Assistant adopts it as an ESPHome device. Not tried on an SM-T561. This port is written with the help of an AI assistant (Claude).
 
 ## What the profile sets
 
@@ -75,6 +77,12 @@ Back to Android: flash a LineageOS update zip from TWRP.
 - the DRM rotation `screen/handoff.go` picks for an 800x1280 panel (270);
 - the power key as mute: nothing else may act on `KEY_POWER` in the image;
 - microphone and speaker levels under `echod`'s software volume curve.
+
+## Access on the bench
+
+The USB port carries a serial console (ACM, the root shell) and, with `USB_NCM`, an NCM network that
+macOS takes without a driver: `ssh root@fe80::<tablet>%<interface>` with a key from `-k`, or the
+address in `USB_NCM` once the host has one in its /24. Linux and Windows hosts also get RNDIS.
 
 ## Battery on the wall
 
