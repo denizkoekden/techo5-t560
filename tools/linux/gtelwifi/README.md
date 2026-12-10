@@ -36,8 +36,11 @@ the Skylight. `userdata` holds TECHO5's data. `RECOVERY` keeps TWRP as the way b
 The partitions are found by name only (`overlay/etc/techo5/device.conf`).
 
 The Wi-Fi NVRAM and the Bluetooth patch file are the unit's own and are never published. So that
-the drivers find them, brcmfmac and hci_uart are modules in the slot's `/lib/modules`, loaded by
-`device.conf` once the slot is root.
+the drivers find them, brcmfmac and hci_uart are modules, loaded by `device.conf` once the slot is
+root. Modules and firmware sit in the store (`/store/lib/modules/<release>`, `/store/lib/firmware`),
+not in a slot: the kernel stays in KERNEL across rootfs updates, and no published rootfs may carry
+the unit's files. `gtelwifi-modprobe` loads from there, for `device.conf` and for the kernel's own
+requests.
 
 The store's own `/init` (`tools/linux/gtelwifi/init`, picking a slot as on the Skylight) and the store
 image are still to be written.
@@ -51,15 +54,18 @@ image are still to be written.
 
 ## Battery on the wall
 
-`usr/local/sbin/gtelwifi-power` (started by `device.conf`) keeps the battery between 75 and 80 %: the
-SMB358 stops charging on `charge_behaviour=inhibit-charge` and still runs the tablet from USB (checked
-on an SM-T560). Without USB power and at 3 % it powers the tablet off cleanly. The power bank's own
-charge cannot be read (no ADC on the charger, VBUS not wired to the SoC); only whether USB power is
-there is logged.
+`usr/local/sbin/gtelwifi-power` (started by `device.conf`) keeps the battery between 75 and 80 %
+through the SMB358's `charge_behaviour` (`inhibit-charge` stops charging; on an SM-T560 the charger
+then reports "Not charging" and the tablet stays up on USB). The gauge's percentage is not trusted
+alone: charging stops only when the percentage and the cell voltage (4.0 V) both say full, and starts
+when either is low (75 %, 3.9 V). Without USB power it powers the tablet off cleanly at 3 % or below
+3.5 V. Whether a power bank carries the whole load with charging stopped, and how long it lasts, is
+still to be measured. The power bank's own charge cannot be read (no ADC on the charger, VBUS not
+wired to the SoC); only whether USB power is there is logged.
 
 ## Files
 
 - `kernel/`: `build.sh` (the boot image for the KERNEL partition plus the modules),
   `techo5-gtelwifi.config` (over gtelwifi-mainline's `buildkit/gtelwifi.config`), `initramfs/init`
   (mount the store named SYSTEM read-only, switch to its `/init`; without one, restart into recovery).
-- `overlay/`: the board's `device.conf` and `gtelwifi-power`.
+- `overlay/`: the board's `device.conf`, `gtelwifi-power` and `gtelwifi-modprobe`.

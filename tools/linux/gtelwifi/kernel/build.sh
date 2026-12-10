@@ -14,7 +14,8 @@
 #
 # The image is the kernel with this directory's initramfs built in (initramfs/init: mount the store,
 # switch to its /init), the device tree in the dt.img sboot reads, and an empty ramdisk. It goes into the
-# KERNEL partition. The modules (Wi-Fi and Bluetooth) belong in the slot's /lib/modules.
+# KERNEL partition. The modules (Wi-Fi and Bluetooth) go with it into the store's /lib/modules, where
+# every slot finds them (overlay/usr/local/sbin/gtelwifi-modprobe).
 set -e
 K=$1 M=$2 OUT=$3
 [ -d "$K" ] && [ -f "$M/buildkit/gtelwifi.config" ] && [ -n "$OUT" ] ||

@@ -1,0 +1,34 @@
+#!/bin/sh
+# Loads a module of the Galaxy Tab E's kernel from the store, with what it depends on.
+#
+# The kernel is in the KERNEL partition, not in a slot, and its modules go with it: they are in the
+# store's /lib/modules/<release> (written there with the kernel), so a slot from any release finds the
+# ones that match the kernel it runs on. device.conf points the kernel's own module requests here
+# (/proc/sys/kernel/modprobe): brcmfmac asks for its vendor part, brcmfmac-cyw, while it probes.
+#
+# Usage, as the kernel calls modprobe: gtelwifi-modprobe [-q] [--] <name>
+D=/store/lib/modules/$(uname -r)
+name=
+for a; do case "$a" in -*) ;; *) name=$a ;; esac; done
+[ -n "$name" ] && [ -r "$D/modules.dep" ] || exit 1
+
+# The modules.dep line for a module name; names and file names differ only in - and _.
+line() {
+	awk -F: -v m="$1" 'BEGIN { gsub(/-/, "_", m) }
+		{ f = $1; sub(/.*\//, "", f); sub(/\.ko(\.[a-z]+)?$/, "", f); gsub(/-/, "_", f)
+		  if (f == m) { print; exit } }' "$D/modules.dep"
+}
+loaded() { grep -q "^$(echo "$1" | tr - _) " /proc/modules; }
+
+load() {
+	loaded "$1" && return 0
+	l=$(line "$1")
+	[ -n "$l" ] || return 1
+	# modules.dep lists a module's dependencies the last one first to load.
+	for d in $(echo "${l#*:}" | tr ' ' '\n' | sed '/^$/d' | sed -n '1!G;h;$p'); do
+		n=$(basename "$d"); n=${n%%.ko*}
+		loaded "$n" || insmod "$D/$d" || return 1
+	done
+	insmod "$D/${l%%:*}"
+}
+load "$name"

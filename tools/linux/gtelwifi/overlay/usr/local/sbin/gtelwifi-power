@@ -2,50 +2,74 @@
 # Battery care for a Galaxy Tab E that hangs on a wall on a power bank (device.conf starts it).
 #
 # Charge limit: the SMB358 charger (gtelwifi-mainline patch 0026) stops charging on
-# charge_behaviour=inhibit-charge and still runs the tablet from USB, so the cell can sit at a
-# partial charge for months instead of at 100 %. Charging stops at CHARGE_STOP percent and starts
-# again at CHARGE_START (hysteresis, so the charger does not flap).
+# charge_behaviour=inhibit-charge and keeps running the tablet from USB, so the cell can sit at a
+# partial charge instead of at 100 % for months.
 #
-# Empty battery: with no USB power and the battery at POWEROFF_AT percent or below, the tablet shuts
-# down cleanly before the cell is drawn too deep (a deep discharge left one unit unable to start until
-# its battery was unplugged). The power bank running dry is exactly that case.
+# The fuel gauge's percentage is not to be trusted on its own (it can read 100 % for a long time and
+# then fall away, and units have shut down at an indicated 30 %), so every decision also looks at the
+# cell voltage, which the gauge measures directly:
+#   - charging stops only when both say full enough (CHARGE_STOP % and STOP_UV);
+#   - it starts again when either says low (CHARGE_START %, or below START_UV);
+#   - with no USB power, the tablet powers off cleanly when the percentage reaches POWEROFF_AT or the
+#     voltage stays below OFF_UV for two readings in a row (one reading can sag under load). A deep
+#     discharge left one unit unable to start until its battery was unplugged; a power bank running
+#     dry is exactly that case.
 #
 # Neither the power bank's charge nor the input voltage can be read: the SMB358 has no ADC and the SoC
-# does not see VBUS. Only whether USB power is there (online) is known, and it is logged when it changes.
+# does not see VBUS. Only whether USB power is there (online) is known, and it is logged when it
+# changes.
 CHARGE_STOP=${CHARGE_STOP:-80}
 CHARGE_START=${CHARGE_START:-75}
+STOP_UV=${STOP_UV:-4000000}
+START_UV=${START_UV:-3900000}
 POWEROFF_AT=${POWEROFF_AT:-3}
+OFF_UV=${OFF_UV:-3500000}
 EVERY=${EVERY:-60}
 BAT=/sys/class/power_supply/battery
 USB=/sys/class/power_supply/smb347-usb
+PID=/run/gtelwifi-power.pid
 log() { echo "gtelwifi-power: $*" > /dev/kmsg; }
 
-[ -r "$BAT/capacity" ] && [ -w "$USB/charge_behaviour" ] || { log "no battery or charger control, not running"; exit 0; }
+# One at a time.
+if [ -r "$PID" ] && grep -q gtelwifi-power "/proc/$(cat "$PID")/cmdline" 2>/dev/null; then
+	exit 0
+fi
+echo $$ > "$PID"
+[ -r "$BAT/capacity" ] && [ -r "$BAT/voltage_now" ] && [ -w "$USB/charge_behaviour" ] ||
+	{ log "no battery or charger control, not running"; exit 0; }
+
+num() { case "$1" in '' | *[!0-9]*) return 1 ;; esac; }
 set_behaviour() {
 	grep -q "\[$1\]" "$USB/charge_behaviour" 2>/dev/null && return
-	echo "$1" > "$USB/charge_behaviour" && log "charging $1 at $cap %"
+	echo "$1" > "$USB/charge_behaviour" && log "charging $1 at $cap %, $((uv / 1000)) mV"
 }
-log "charge limit $CHARGE_START-$CHARGE_STOP %, power off at $POWEROFF_AT % without USB"
-was=
+log "charge limit $CHARGE_START-$CHARGE_STOP % ($((START_UV / 1000))-$((STOP_UV / 1000)) mV), power off at $POWEROFF_AT % or $((OFF_UV / 1000)) mV without USB"
+was= low=0
 while :; do
 	cap=$(cat "$BAT/capacity" 2>/dev/null)
+	uv=$(cat "$BAT/voltage_now" 2>/dev/null)
 	online=$(cat "$USB/online" 2>/dev/null)
-	[ "$online" != "$was" ] && { [ -n "$was" ] && log "USB power $([ "$online" = 1 ] && echo back || echo gone) at $cap %"; was=$online; }
-	case "$cap" in
-	''|*[!0-9]*) ;;
-	*)
-		if [ "$cap" -ge "$CHARGE_STOP" ]; then
-			set_behaviour inhibit-charge
-		elif [ "$cap" -le "$CHARGE_START" ]; then
+	if [ "$online" != "$was" ]; then
+		[ -n "$was" ] && log "USB power $([ "$online" = 1 ] && echo back || echo gone) at $cap %, $((uv / 1000)) mV"
+		was=$online
+	fi
+	if num "$cap" && num "$uv"; then
+		if [ "$cap" -le "$CHARGE_START" ] || [ "$uv" -lt "$START_UV" ]; then
 			set_behaviour auto
+		elif [ "$cap" -ge "$CHARGE_STOP" ] && [ "$uv" -ge "$STOP_UV" ]; then
+			set_behaviour inhibit-charge
 		fi
-		if [ "$online" != 1 ] && [ "$cap" -le "$POWEROFF_AT" ]; then
-			log "battery at $cap % without USB power: powering off"
+		if [ "$online" != 1 ] && [ "$uv" -lt "$OFF_UV" ]; then low=$((low + 1)); else low=0; fi
+		if [ "$online" != 1 ] && { [ "$cap" -le "$POWEROFF_AT" ] || [ "$low" -ge 2 ]; }; then
+			log "battery at $cap %, $((uv / 1000)) mV without USB power: powering off"
 			sync
 			poweroff
 			exit 0
 		fi
-		;;
-	esac
+	else
+		# Without a reading, charge: never leave the charger off on a guess.
+		uv=0 cap=?
+		set_behaviour auto
+	fi
 	sleep "$EVERY"
 done
