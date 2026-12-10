@@ -45,7 +45,7 @@ const (
 // athena on TECHO5's mainline kernels has no such fault, and its pcmC0D1c is the microphones' capture
 // (an older tools/linux/athena kernel) or the echo reference (DL1_AWB_Record), so nothing is held
 // there. Nor on the Skylight, which has no MediaTek AFE.
-var DRAMHold = onThinkSmart("", onSkylight("", onMainline("", "/dev/snd/pcmC0D1c")))
+var DRAMHold = onGtelwifi("", onThinkSmart("", onSkylight("", onMainline("", "/dev/snd/pcmC0D1c"))))
 
 // startFull starts the stream only once the whole ring is written, at open and after every underrun.
 //
@@ -111,6 +111,9 @@ var initSequence = boardInit()
 func boardInit() []kctl {
 	if layout.ThinkSmart() {
 		return thinkSmartInit
+	}
+	if layout.Gtelwifi() {
+		return gtelwifiInit
 	}
 	if layout.Skylight() {
 		return skylightInit
@@ -186,7 +189,7 @@ var openSequence = onThinkSmart(thinkSmartRoutes, onMainline(athenaMainlineRoute
 // athena "I2S0DL1_PLayback", the AFE's DL1 into the TAS5805M (hw:0,7). On athena's mainline kernel
 // DL1 is the card's first front end, Playback_1 (hw:0,0). The Skylight's simple-audio-card has one
 // playback device, hw:0,0.
-var PlaybackDevice = onThinkSmart(0, onSkylight(0, onMainline(0, onAthena(7, 23))))
+var PlaybackDevice = onGtelwifi(0, onThinkSmart(0, onSkylight(0, onMainline(0, onAthena(7, 23)))))
 
 // hwRate is the rate the card runs at. Everything up to the card works at Rate; athena's amplifier
 // runs at 96 kHz, as Fire OS runs it (AFE.cfg: "Speakers SamplingRate" 48000, "SpeakerHw
@@ -219,7 +222,7 @@ const hwBits = Bits
 // only while the microphones use it (echoref.InUse): athena on the mainline kernel, when the card's
 // own DL1_AWB_Record did not open (mic/athena.go), and both Echo Show 5s and the 1st gen Show 8, whose
 // loopback the canceller cannot use above the bass (mic/softref_cronos.go).
-var softRef = layout.AthenaMainline() || layout.Show5() || layout.Crown() || layout.ThinkSmart()
+var softRef = layout.AthenaMainline() || layout.Show5() || layout.Crown() || layout.ThinkSmart() || layout.Gtelwifi()
 
 // onMainline picks the value for athena on TECHO5's mainline kernel over any other.
 func onMainline[T any](mainline, other T) T {

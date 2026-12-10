@@ -62,6 +62,7 @@ var (
 		boardAthena:     "Echo Show 8 2nd gen (athena)",
 		boardSkylight:   "Skylight Calendar 15 (150-CAL)",
 		boardThinkSmart: "Lenovo ThinkSmart View (CD-18781Y)",
+		boardGtelwifi:   "Samsung Galaxy Tab E 9.6 (SM-T560)",
 	}[Board]
 
 	// DefaultName is the fallback display name when a device has none recorded.
@@ -75,6 +76,7 @@ const (
 	boardAthena     = "athena"
 	boardSkylight   = "skylight"
 	boardThinkSmart = "thinksmart"
+	boardGtelwifi   = "gtelwifi"
 
 	// gatingDir is Amazon's own mute driver, amazon-gating, which the 1st gen Show 5 and the Show 8
 	// both carry; the 2nd gen Show 5 has gpio-privacy instead.
@@ -145,8 +147,8 @@ func Show8() bool { return Crown() || Athena() }
 // 1st gen Show 5. That is the safer way to be wrong about a Show 8, which shares its mute driver
 // and its speaker codec and differs mainly in the panel and the microphone count.
 //
-// The 2nd gen Show 8, the Skylight and the ThinkSmart View come first, from their device trees: none
-// of their kernels names a panel on its command line.
+// The 2nd gen Show 8, the Skylight, the ThinkSmart View and the Galaxy Tab E come first, from their
+// device trees: none of their kernels names a panel on its command line.
 func showBoard(cmdline, gating string, compatible []string) string {
 	for _, c := range compatible {
 		if c == athenaCompatible || strings.HasPrefix(c, athenaCompatible+"-") {
@@ -157,6 +159,9 @@ func showBoard(cmdline, gating string, compatible []string) string {
 		}
 		if c == thinkSmartCompatible {
 			return boardThinkSmart
+		}
+		if c == gtelwifiCompatible {
+			return boardGtelwifi
 		}
 	}
 	for _, f := range strings.Fields(cmdline) {

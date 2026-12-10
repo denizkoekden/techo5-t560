@@ -30,6 +30,9 @@ func (s *Screen) Start(context.Context) error {
 			dev, err = input.FindPrefix("generic ft5x06")
 		}
 	}
+	if layout.Gtelwifi() {
+		dev, err = input.Find(gtelwifiTouchName)
+	}
 	if err != nil && layout.Board == "cronos" {
 		// The 2nd gen Show 5 on TECHO5's mainline kernel: the Goodix driver's own name.
 		dev, err = input.Find("Goodix Capacitive TouchScreen")

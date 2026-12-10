@@ -72,12 +72,12 @@ const (
 )
 
 // onBoard picks the value for this screen: both Show 5 generations, both Show 8 generations (and the
-// ThinkSmart View, whose screen is the Show 8's size), or the Skylight.
+// ThinkSmart View and the Galaxy Tab E, whose screens are the Show 8's size), or the Skylight.
 func onBoard[T any](show5, show8, skylight T) T {
 	switch {
 	case layout.Skylight():
 		return skylight
-	case layout.Show8(), layout.ThinkSmart():
+	case layout.Show8(), layout.ThinkSmart(), layout.Gtelwifi():
 		return show8
 	}
 	return show5

@@ -1,0 +1,42 @@
+# TECHO5 on the Samsung Galaxy Tab E 9.6 (SM-T560 / SM-T561)
+
+The Galaxy Tab E 9.6 is a 2015 tablet on a Unisoc SC7730SE (four Cortex-A7s at 1.3 GHz, Mali-400 MP2,
+1.5 GB) with an SC2723 PMIC: an 800x1280 Novatek NT51017 panel, a Zinitix ZT7554 touch controller,
+one speaker, a headphone jack and one microphone on the SC2723 codec, a BCM43430A1 for Wi-Fi and
+Bluetooth, and a 5000 mAh battery on an SMB358 charger. The SM-T561 adds a 3G modem, which stays off.
+
+It runs on my own 32-bit mainline kernel, [gtelwifi-mainline](https://github.com/denizkoekden/gtelwifi-mainline)
+(Linux 7.3), which runs the Show's 32-bit userland natively. The board is `gtelwifi`, read from the
+device tree (`samsung,gtelwifi`; the SM-T561's tree carries it too).
+
+Status: **the board profile only, not booted yet.** `echod` knows the board; the boot image, the store
+and the installer are still to come. This port is written with the help of an AI assistant (Claude).
+
+## What the profile sets
+
+| Part | How |
+| --- | --- |
+| Board | `layout/gtelwifi.go`: board `gtelwifi`, name "Galaxy Tab E", model SM-T560 or SM-T561, MAC from the eMMC CID |
+| Display | DRM fbdev emulation on `sprd-dispc`, 800x1280 portrait, drawn rotated like the Show 8 (landscape, 1280x800); one page, unblanked on open (`screen/gtelwifi.go`) |
+| Backlight | `pwm-backlight` "backlight", 0 to 255 on the vendor curve |
+| Touch | "Zinitix Capacitive TouchScreen", portrait frame turned a quarter (`touch/gtelwifi.go`); which way the tablet hangs is still to be checked |
+| Speaker | card `gtelwifi`, `hw:0,0`, 48 kHz, the gtelwifi-mainline UCM values; software echo reference (`speaker/gtelwifi.go`) |
+| Microphone | `hw:0,0` capture, two channels of the one microphone, read at 48 kHz (`mic/gtelwifi.go`) |
+| Mute | software mute; the power key (`KEY_POWER` in gpio-keys) is the mute button, as on the Echo Spot |
+| Buttons | volume up (keypad) and down (gpio-keys); Home is not used yet |
+| Camera, light sensor | none yet (the cameras are on the SC7730's DCAM, a path `echod` does not know) |
+| Updates | root filesystems keyed `arm-gtelwifi`; no kernel updates (no A/B in the bootloader) |
+
+## How it is meant to boot
+
+Nothing is repartitioned. Samsung's sboot starts the boot image in `KERNEL` and always passes
+`init=/init` and its ramdisk, so the boot image carries a small initramfs that mounts `SYSTEM`
+(1500 MiB, Android's system partition) read-only as the slot store and switches to its `/init`, as on
+the Skylight. `userdata` holds TECHO5's data. `RECOVERY` keeps TWRP as the way back to Android.
+The partitions are found by name only (`overlay/etc/techo5/device.conf`).
+
+The Wi-Fi NVRAM and the Bluetooth patch file are the unit's own and are never published.
+
+## Files
+
+- `overlay/`: the board's `device.conf`.

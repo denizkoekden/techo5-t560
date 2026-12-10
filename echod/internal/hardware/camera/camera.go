@@ -119,6 +119,11 @@ func v4l2Board() (bool, bool) {
 	if layout.Athena() && !sensor.v4l2 {
 		return true, false
 	}
+	if layout.Gtelwifi() {
+		// The Galaxy Tab E's two cameras (S5K4ECGX, SR200PC20M) are on the SC7730's DCAM, a path this
+		// file does not know yet: no camera, as on athena on Amazon's kernel.
+		return true, false
+	}
 	return sensor.v4l2, sensor.v4l2 && v4l2Available()
 }
 

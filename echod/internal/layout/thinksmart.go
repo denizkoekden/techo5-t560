@@ -29,6 +29,8 @@ func defaultName(board string) string {
 		return "Skylight Calendar"
 	case boardThinkSmart:
 		return "ThinkSmart View"
+	case boardGtelwifi:
+		return "Galaxy Tab E"
 	}
 	return "Echo Show"
 }
