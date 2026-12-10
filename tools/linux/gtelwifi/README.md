@@ -10,7 +10,7 @@ It runs on my own 32-bit mainline kernel, [gtelwifi-mainline](https://github.com
 device tree (`samsung,gtelwifi`; the SM-T561's tree carries it too).
 
 Status: **runs on an SM-T560 (bench unit).** Screen (drawn by the Mali-400 through lima when the slot carries
-a lima Mesa, `bench-rootfs.sh -g`; the released rootfs's Mesa is panfrost's, and then the cores draw),
+a lima Mesa and this tree's GPU helper, `bench-rootfs.sh -g -p`; the released rootfs's Mesa is panfrost's, and then the cores draw),
 touch, microphone, speaker, Wi-Fi (WPA2), Bluetooth and the Bluetooth proxy work, and
 Home Assistant adopts it as an ESPHome device. Not tried on an SM-T561. This port is written with the help of an AI assistant (Claude).
 

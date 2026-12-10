@@ -238,13 +238,18 @@ static GLuint program(const char *vs, const char *defines, const char *fs)
 //
 // flip turns uv upside down, for a target whose first row in memory is the panel's top one (the
 // framebuffer's panel): the shaders below go on taking uv as a window's, bottom-up.
+//
+// The vertex shaders choose by weighting with mix, never by comparing (no if, ?: or step): flip and
+// rotated are always exactly 0 or 1. Mesa's lima (the Galaxy Tab E's Mali-400) compiles a comparison
+// in a vertex shader wrongly once the fragment half is as large as the canvas's: uv.y came out far off
+// for every vertex, so the whole panel showed one texel of the canvas, its background.
 static const char *vs_quad =
 	"attribute vec2 pos;\n"
 	"uniform float flip;\n"
 	"varying highp vec2 uv;\n"
 	"void main() {\n"
 	"  uv = pos * 0.5 + 0.5;\n"
-	"  if (flip > 0.5) uv.y = 1.0 - uv.y;\n"
+	"  uv.y = mix(uv.y, 1.0 - uv.y, flip);\n"
 	"  gl_Position = vec4(pos, 0.0, 1.0);\n"
 	"}\n";
 
@@ -1165,8 +1170,9 @@ static const char *vs_items_head =
 	"uniform float panelw, panelh, rotated, flip, since;\n"
 	"uniform vec4 p[32];\n"
 	"vec4 at(vec2 c) {\n"
-	"  vec2 pp = rotated > 0.5 ? vec2(panelw - c.y, c.x) : c;\n"
-	"  return vec4(2.0 * pp.x / panelw - 1.0, flip > 0.5 ? 2.0 * pp.y / panelh - 1.0 : 1.0 - 2.0 * pp.y / panelh, 0.0, 1.0);\n"
+	"  vec2 pp = mix(c, vec2(panelw - c.y, c.x), rotated);\n"
+	"  float y = 2.0 * pp.y / panelh - 1.0;\n"
+	"  return vec4(2.0 * pp.x / panelw - 1.0, mix(-y, y, flip), 0.0, 1.0);\n"
 	"}\n"
 	"#define VERTEX\n"
 	"#line 1\n";
