@@ -62,6 +62,8 @@ type Diag struct {
 	fs *fsHealth
 	// house is whether a house word is set, and nothing more about it.
 	house *houseWord
+	// bat is the battery and its charger, nil on a board without one (battery.go).
+	bat *battery
 
 	// restart is the daemon restarting on request: the way out of a state nothing else clears, without
 	// pulling the plug.
@@ -128,7 +130,7 @@ var (
 
 func Get() *Diag {
 	once.Do(func() {
-		shared = &Diag{wake: make(chan struct{}, 1), house: newHouseWord()}
+		shared = &Diag{wake: make(chan struct{}, 1), house: newHouseWord(), bat: newBattery(powerSupplies)}
 		shared.storage()
 		shared.hardware()
 		shared.radio()
@@ -167,6 +169,7 @@ func (d *Diag) Entities() []esphome.Entity {
 	}
 	out = append(out, d.flash.entities()...)
 	out = append(out, d.fs.entities()...)
+	out = append(out, d.bat.entities()...)
 	out = append(out, d.house.sensor)
 	// An app on a tablet may not read /proc/stat; a sensor that could never have a value is left out.
 	if _, _, ok := (metrics.Reader{}).CPUTime(); ok {
@@ -291,6 +294,7 @@ func (d *Diag) soon() {
 // restart is exactly when somebody is looking.
 func (d *Diag) Run(ctx context.Context) error {
 	safe.Go("lux as it changes", func() { d.followLux(ctx) })
+	safe.Go("battery", func() { d.bat.follow(ctx) })
 	for {
 		d.Sample()
 
