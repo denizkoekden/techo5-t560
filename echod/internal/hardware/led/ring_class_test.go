@@ -112,7 +112,7 @@ func TestTheDot5RingsBootAnimationIsStopped(t *testing.T) {
 			t.Errorf("ledmod_%s brightness %q", n, got)
 		}
 	}
-	if err := os.Remove(prefix + "7/color"); err != nil {
+	if err := os.WriteFile(prefix+"7/color", []byte("9 9 9"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.SetFrame(make([]byte, Channels)); err != nil {

@@ -116,8 +116,10 @@ type Ring struct {
 	// "multi_intensity" on mainline Linux led-class-multicolor), classOrder maps output position to
 	// R/G/B (0/1/2) from multi_index (e.g. "green red blue" on mainline lp50xx), and classLit says
 	// each one's brightness (the chip's per-module dimming, which the kernel zeroes whenever its
-	// trigger is taken off) has been put at full.
+	// trigger is taken off) has been put at full. classFiles are the open attributes, one per module once
+	// it was written: opening one for every frame costs a slow core dearly.
 	classDirs  []string
+	classFiles []*os.File
 	classAttr  string
 	classOrder [3]int
 	classLit   bool
@@ -244,13 +246,38 @@ func (r *Ring) setClass(vals []byte) error {
 		}
 		c := fmt.Sprintf("%d %d %d",
 			vals[at+r.classOrder[0]], vals[at+r.classOrder[1]], vals[at+r.classOrder[2]])
-		if err := os.WriteFile(dir+"/"+r.classAttr, []byte(c), 0o644); err != nil {
+		if err := r.writeClass(n, dir, c); err != nil {
 			// What was written of this frame is not what last says: let the next frame write it all.
 			r.last = nil
 			return err
 		}
 	}
 	return nil
+}
+
+// writeClass sets one module's color through the file kept open for it. A failed write closes it, so the
+// next one starts over.
+func (r *Ring) writeClass(n int, dir, color string) error {
+	if r.classFiles == nil {
+		r.classFiles = make([]*os.File, len(r.classDirs))
+	}
+	f := r.classFiles[n]
+	if f == nil {
+		var err error
+		if f, err = os.OpenFile(dir+"/"+r.classAttr, os.O_WRONLY, 0); err != nil {
+			return err
+		}
+		r.classFiles[n] = f
+	}
+	err := f.Truncate(0)
+	if err == nil {
+		_, err = f.WriteAt([]byte(color), 0)
+	}
+	if err != nil {
+		f.Close()
+		r.classFiles[n] = nil
+	}
+	return err
 }
 
 // Class reports whether the ring is the Echo Dot 5th gen's twelve LED class devices.
@@ -457,6 +484,12 @@ func (r *Ring) classBootAnimation(on bool) error {
 	}
 	r.classLit = false
 	r.last = nil
+	for _, f := range r.classFiles {
+		if f != nil {
+			f.Close()
+		}
+	}
+	r.classFiles = nil
 	if on {
 		return nil
 	}
