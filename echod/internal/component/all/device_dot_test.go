@@ -8,7 +8,7 @@ import (
 )
 
 // notOnThisDevice is what the Echo Dot does not put up: it has no screen and no camera.
-var notOnThisDevice = append([]string{
+var notOnThisDevice = append(append([]string{
 	// Cast is the Show's receiver (feature/cast).
 	"cast", "cast_state",
 	"calendar_popup_all_day", "calendar_popup_before", "calendar_popup_chime", "calendar_popup_sources_chosen", "calendar_popups", "calendar_sources_chosen",
@@ -24,7 +24,7 @@ var notOnThisDevice = append([]string{
 	"screen_font", "screen_text_size", "screen_power", "screen_touched", "screen_ignores_room_lights", "tessera_screen",
 	"screen_camera_picture", "screen_camera_strips", "screen_camera_strips_shade",
 	"calendar_opens_on", "calendar_day_timeline", "calendar_coming_up_refined", "calendar_month_details", "calendar_event_icons", "calendar_countdowns", "calendar_week_view", "calendar_chip_size", "calendar_next_up", "calendar_dashboard_events", "calendar_next_up_within", "calendar_weather", "calendar_week_starts_monday",
-}, noProxyConnections()...)
+}, noProxyConnections()...), notOnEcho1()...)
 
 // speaker_gain is the codec's driver gain on the Dot (hardware/speaker/paths_dot.go), always there:
 // all_test.go's stand-in for a missing TAS5805M comes too late for the media player, built before it.
@@ -34,9 +34,9 @@ var deviceSpecific = append(append(append(append(append([]string{"button_action"
 
 // speakerGain is speaker_gain where the build's path carries it. On the Echo Dot 4th gen it is the
 // TAS5805M's own control (hardware/speaker/gain.go), put up only where the amplifier is listed on i2c,
-// which a test machine's is not.
+// which a test machine's is not. The Echo 1st gen has none: its speaker belongs to the DSP.
 func speakerGain() []string {
-	if layout.Brownie() {
+	if layout.Brownie() || layout.Doppler() {
 		return nil
 	}
 	return []string{"speaker_gain"}
@@ -58,6 +58,15 @@ func noProxyConnections() []string {
 		return nil
 	}
 	return []string{"bluetooth_proxy_connections"}
+}
+
+// The Echo 1st gen has no light sensor and no temperature from its Wi-Fi chip (feature/diag/board_dot.go),
+// and its mute button is followed on the latch rather than heard as a key (hardware/buttons/codes_dot.go).
+func notOnEcho1() []string {
+	if layout.Doppler() {
+		return []string{"lux", "radio_temperature", "button_mute"}
+	}
+	return nil
 }
 
 // presence, presence_detection and presence_sensitivity are put up where the speaker and the microphones

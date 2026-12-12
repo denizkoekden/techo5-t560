@@ -211,11 +211,20 @@ func (d *Device) Abs(code uint16) (AbsInfo, error) {
 //
 // The ioctl answers with a bitmap of every switch the device has, one bit per code, so the reply is
 // sized to hold the code being asked about and the bit picked out of it.
-func (d *Device) Switch(code uint16) (bool, error) {
+func (d *Device) Switch(code uint16) (bool, error) { return d.bit("EVIOCGSW", 0x1b, code) }
+
+// Key reads whether a key is down now, with EVIOCGKEY, the way Switch reads a switch: for a key that is
+// really a position, such as the Echo 1st gen's microphone latch, which the mainline device tree wires to
+// gpio-keys as KEY_MUTE.
+func (d *Device) Key(code uint16) (bool, error) { return d.bit("EVIOCGKEY", 0x18, code) }
+
+// bit asks for one of the kernel's state bitmaps, by its _IOR('E', nr, len) ioctl, and picks code out of
+// it.
+func (d *Device) bit(name string, nr uint32, code uint16) (bool, error) {
 	bytes := int(code)/8 + 1
 	state := make([]byte, bytes)
-	// _IOR('E', 0x1b, len): the length travels in the request's size field.
-	req := uintptr(0x8000451b | uint32(bytes)<<16)
+	// The length travels in the request's size field.
+	req := uintptr(0x80004500 | nr | uint32(bytes)<<16)
 	// Through the raw connection, for the reason Abs gives.
 	rc, err := d.f.SyscallConn()
 	if err != nil {
@@ -228,7 +237,7 @@ func (d *Device) Switch(code uint16) (bool, error) {
 		return false, fmt.Errorf("input: %s: %w", d.Path, err)
 	}
 	if errno != 0 {
-		return false, fmt.Errorf("input: EVIOCGSW %#x on %s: %w", code, d.Path, errno)
+		return false, fmt.Errorf("input: %s %#x on %s: %w", name, code, d.Path, errno)
 	}
 	return state[code/8]&(1<<(code%8)) != 0, nil
 }

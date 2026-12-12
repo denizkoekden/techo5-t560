@@ -24,7 +24,8 @@ import (
 // that hasn't, on a unit whose kaeru would keep it, is out of date too.
 //
 // The Echo Dot 5th gen boots from slot B through its own U-Boot and never writes misc, so it has nothing
-// to report here.
+// to report here. Nor has the Echo 1st gen, which boots a kernel from an SD card and whose partitions are
+// not these.
 
 // miscPath and crumbOffset are where the first breadcrumb of this boot is: misc, the 512-byte block 17
 // (the initramfs writes breadcrumb n to block 16 + n). expdbPath is where kaeru runs from. Variables, for
@@ -41,7 +42,7 @@ const kaeruLooked = 2 << 20
 // bootImageOld reports whether this unit's boot image predates the bootloader-message fix. known is
 // false when the breadcrumb can't be read or isn't one of ours, so no sensor is put up on a guess.
 func bootImageOld() (known, old bool) {
-	if layout.Cannoli() {
+	if layout.Cannoli() || layout.Doppler() {
 		return false, false
 	}
 	f, err := os.Open(miscPath)

@@ -414,9 +414,17 @@ func newCanceller() *canceller {
 	return c
 }
 
+// noCanceller, where a board sets it, is a board that runs no canceller here (the Echo 1st gen,
+// device_doppler.go).
+var noCanceller bool
+
 // newBoardCanceller is newCanceller with the board's near-voice levels (boardNear) at the analog gain
 // the microphones are set to, which is what a device runs. newCanceller alone keeps the generic ones.
+// Nil, which every user of it takes as no canceller, where the board runs none.
 func newBoardCanceller() *canceller {
+	if noCanceller {
+		return nil
+	}
 	c := newCanceller()
 	c.atGain(config.Get().Microphone.Gain)
 	return c

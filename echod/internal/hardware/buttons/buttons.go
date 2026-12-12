@@ -101,6 +101,11 @@ func Has(n Name) bool {
 			return true
 		}
 	}
+	for _, d := range dials {
+		if d.down == n || d.up == n {
+			return true
+		}
+	}
 	return false
 }
 
@@ -382,6 +387,10 @@ func (c *Controller) watch(ctx context.Context, d *input.Device) error {
 			}
 			continue
 		}
+		if e.Type == input.EvRel {
+			c.turned(e)
+			continue
+		}
 		if e.Type != input.EvKey {
 			continue
 		}
@@ -407,6 +416,31 @@ func (c *Controller) watch(ctx context.Context, d *input.Device) error {
 // switchTaps, where a board sets it, are switches (EV_SW codes) reported as a tap of a button each
 // time they move: a slide switch where another device has a button. Nil on every Echo.
 var switchTaps map[uint16]Name
+
+// dial is what a knob does, turned each way.
+type dial struct{ down, up Name }
+
+// dials, where a board sets it, are knobs (EV_REL codes) reported as a tap of a button for every step
+// they turn. Nil on every board without one.
+var dials map[uint16]dial
+
+// turned reports a knob's steps. One event can carry several, when it was turned faster than it was read.
+func (c *Controller) turned(e input.Event) {
+	d, ok := dials[e.Code]
+	if !ok {
+		return
+	}
+	name, steps := d.up, e.Value
+	if steps < 0 {
+		name, steps = d.down, -steps
+	}
+	for range min(steps, maxTurn) {
+		c.emit(name, Tap)
+	}
+}
+
+// maxTurn is the most steps one event is taken for: a count beyond it is a glitch, not a turn.
+const maxTurn = 10
 
 // pressed starts tracking a button that has just gone down.
 func (c *Controller) pressed(name Name) *held {

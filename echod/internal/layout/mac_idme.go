@@ -1,4 +1,4 @@
-//go:build !panel
+//go:build !panel && !doppler
 
 package layout
 

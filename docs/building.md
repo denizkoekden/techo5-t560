@@ -113,6 +113,12 @@ microphone on the top, which of eTDM2's two slots the mono amplifier plays) is s
 `internal/hardware/led/led.go` (`ClassRingDir`). `echod tools led walk` lights the ring one channel at a
 time, which is how its order is mapped.
 
+The Echo 1st gen (2014, `doppler`) is another, `-tags dot,doppler`, for a mainline kernel on its TI
+DM3725. Its microphones and speaker sit behind the SoC's DSP, so the daemon reads and plays through the
+DSP's audio service rather than a sound card: the capture is a ring in shared memory and playback goes
+into the pipe `/run/techo5/speaker`, which the image makes and keeps a reader on. No release carries it
+yet.
+
 ## 4. The root filesystem
 
 [tools/linux/deploy-rootfs.sh](../tools/linux/deploy-rootfs.sh) builds the daemon and tools and then the

@@ -78,8 +78,6 @@ const (
 	// Home Assistant no longer levels what a satellite sends, so the device does.
 	DefaultLeveling = true
 
-	DefaultCancel = true
-
 	// The built-in filter. WebRTC's removes more of the music (31 dB against 27, measured on
 	// cronos 2026-09-15) but its suppressor also clamps a voice talking over the music, and the
 	// wake word was markedly harder to catch with it; the linear filter leaves the voice alone.

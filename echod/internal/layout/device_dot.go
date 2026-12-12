@@ -69,6 +69,10 @@ var AnimationScripts = []string{StartAnimation, StopAnimation}
 // 5.4 kernel, its microphones read off UL9 on the speaker's card (card 0) with the HiFi5 DSP left out, a
 // MAX98396 amplifier and an ISSI IS31FL3246 ring, so its capture, speaker and ring are its own; the
 // buttons and the mute latch are the Dot 3's. Cannoli says so where code shared with the other Dots has to know.
+//
+// The Echo 1st gen (2014, doppler) is built apart too (-tags dot,doppler): a TI DM3725 on a mainline kernel
+// with no sound card to speak of, its microphones and speaker behind the SoC's DSP, so its capture and
+// playback are its own, and so are its ring and its mute. Doppler says so.
 var Board, Model, DefaultName = buildBoard()
 
 const (
@@ -76,6 +80,7 @@ const (
 	boardRadar   = "radar"
 	boardDonut   = "donut"
 	boardCupcake = "cupcake"
+	boardDoppler = "doppler"
 
 	// deviceTypePath is the factory's product id, which Amazon's kernel serves from idme on Fire OS and
 	// on the Linux image alike. It can end in a NUL.
@@ -97,6 +102,9 @@ func Donut() bool { return Board == boardDonut || Board == boardCupcake }
 // Cupcake is whether this is the Echo Input: the Dot 3's board with a line out in place of the speaker,
 // one LED in place of the ring and no volume keys.
 func Cupcake() bool { return Board == boardCupcake }
+
+// Doppler is whether this is the Echo 1st gen: always and only on its own build (board_doppler.go).
+func Doppler() bool { return Board == boardDoppler }
 
 func boardInfo(board string) (string, string, string) {
 	switch board {

@@ -131,6 +131,9 @@ func New() *Ring {
 	if c, ok := findClassRing(ClassRingDir); ok {
 		return c
 	}
+	if q, ok := newClassRingOf(quadRing(ClassRingDir)); ok {
+		return q
+	}
 	if s, ok := newSingle(SinglePath); ok {
 		return s
 	}
@@ -151,11 +154,30 @@ func findClassRing(dir string) (*Ring, bool) {
 }
 
 // newClassRing is the Echo Dot 5th gen's ring, when all twelve of its modules are there.
-// Supports both the stock 5.4 "color" attribute and mainline Linux multicolor "multi_intensity".
 func newClassRing(prefix string) (*Ring, bool) {
+	dirs := make([]string, Segments)
+	for n := range dirs {
+		dirs[n] = prefix + strconv.Itoa(n)
+	}
+	return newClassRingOf(dirs)
+}
+
+// quadRing is the Echo 1st gen's twelve RGB LEDs in segment order, as the mainline device tree names
+// them: four LP5523 drivers, q1 to q4, with three LEDs each.
+func quadRing(dir string) []string {
+	dirs := make([]string, Segments)
+	for n := range dirs {
+		dirs[n] = filepath.Join(dir, fmt.Sprintf("q%d:channel%d", n/3+1, n%3))
+	}
+	return dirs
+}
+
+// newClassRingOf is a ring of RGB LED class devices, given in segment order, when all of them are there.
+// Supports both the stock 5.4 "color" attribute and mainline Linux multicolor "multi_intensity".
+func newClassRingOf(dirs []string) (*Ring, bool) {
 	attr := ""
 	for _, candidate := range []string{"color", "multi_intensity"} {
-		if _, err := os.Stat(prefix + "0/" + candidate); err == nil {
+		if _, err := os.Stat(dirs[0] + "/" + candidate); err == nil {
 			attr = candidate
 			break
 		}
@@ -163,17 +185,16 @@ func newClassRing(prefix string) (*Ring, bool) {
 	if attr == "" {
 		return nil, false
 	}
-	r := &Ring{Path: filepath.Dir(prefix), classAttr: attr, classOrder: [3]int{0, 1, 2}}
+	r := &Ring{Path: filepath.Dir(dirs[0]), classAttr: attr, classOrder: [3]int{0, 1, 2}}
 	if attr == "multi_intensity" {
-		// All 12 ring modules on the same LED driver share one channel wire order.
-		if b, err := os.ReadFile(prefix + "0/multi_index"); err == nil {
+		// All 12 ring modules share one channel wire order.
+		if b, err := os.ReadFile(dirs[0] + "/multi_index"); err == nil {
 			if order, ok := parseMultiIndex(string(b)); ok {
 				r.classOrder = order
 			}
 		}
 	}
-	for n := range Segments {
-		dir := prefix + strconv.Itoa(n)
+	for _, dir := range dirs {
 		if _, err := os.Stat(dir + "/" + attr); err != nil {
 			return nil, false
 		}
