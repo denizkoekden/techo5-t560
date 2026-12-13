@@ -7,11 +7,13 @@ import (
 )
 
 // The Echo 1st gen's ring is found by its twelve LEDs' names, three on each of four chips, and a color
-// goes out in the order the kernel lists the channels.
+// goes out in the order the kernel lists the channels. Clockwise from the front is down through q3 to q1,
+// then down from q4.
 func TestTheEcho1RingIsTwelveLEDsOnFourChips(t *testing.T) {
 	dir := t.TempDir()
 	dirs := quadRing(dir)
-	if len(dirs) != Segments || dirs[0] != filepath.Join(dir, "q1:channel0") || dirs[11] != filepath.Join(dir, "q4:channel2") {
+	if len(dirs) != Segments || dirs[0] != filepath.Join(dir, "q3:channel2") ||
+		dirs[8] != filepath.Join(dir, "q1:channel0") || dirs[9] != filepath.Join(dir, "q4:channel2") {
 		t.Fatalf("names %v", dirs)
 	}
 	for _, d := range dirs {

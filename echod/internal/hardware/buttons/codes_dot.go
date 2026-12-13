@@ -22,12 +22,12 @@ func init() {
 }
 
 // The Echo 1st gen (doppler) has the action button, the mute, and a ring around its top that turns for
-// the volume, a rotary encoder on an input device of its own (REL_X, one count a step). The mute is not
-// among the codes: its key is the position of the microphone latch, down for as long as they are cut
+// the volume, a rotary encoder on an input device of its own (REL_X, one count a step, down clockwise).
+// The mute is not among the codes: its key is the position of the microphone latch, down for as long as they are cut
 // (hardware/privacy, platform_doppler.go), and read as a button it would be one long hold.
 var (
 	dopplerCodes = map[uint16]Name{138: Action}
-	dopplerDials = map[uint16]dial{0: {down: VolumeDown, up: VolumeUp}}
+	dopplerDials = map[uint16]dial{0: {down: VolumeUp, up: VolumeDown}}
 )
 
 // boardCodes is the Echo Dot 2's four buttons (the Echo 2nd gen's and the Dot 3's are the same codes),

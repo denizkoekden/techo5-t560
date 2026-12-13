@@ -163,11 +163,14 @@ func newClassRing(prefix string) (*Ring, bool) {
 }
 
 // quadRing is the Echo 1st gen's twelve RGB LEDs in segment order, as the mainline device tree names
-// them: four LP5523 drivers, q1 to q4, with three LEDs each.
+// them: four LP5523 drivers, q1 to q4, with three LEDs each. Their numbers run anticlockwise seen from
+// above, from half past two with the power cord at twelve (looked at on a unit), so they are taken
+// backward, and segment 0 is the first LED clockwise of the front, at half past six.
 func quadRing(dir string) []string {
 	dirs := make([]string, Segments)
 	for n := range dirs {
-		dirs[n] = filepath.Join(dir, fmt.Sprintf("q%d:channel%d", n/3+1, n%3))
+		led := (8 - n + Segments) % Segments
+		dirs[n] = filepath.Join(dir, fmt.Sprintf("q%d:channel%d", led/3+1, led%3))
 	}
 	return dirs
 }
