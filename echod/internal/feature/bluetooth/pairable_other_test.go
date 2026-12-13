@@ -1,4 +1,4 @@
-//go:build (dot && !cannoli) || panel
+//go:build (dot && !cannoli && !doppler) || panel
 
 package bluetooth
 
