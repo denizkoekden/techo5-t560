@@ -78,9 +78,3 @@ func (p *pipePlayback) Delay() (int, error) { return 0, errNoDelay }
 func reopenPlayback(*alsa.Mixer, cardFormat) (playback, error) {
 	return nil, errors.New("speaker: the audio front end's stream does not change format")
 }
-
-// volumeChanged has nothing to tell: the step is applied here, in software.
-func volumeChanged(int) {}
-
-// followRing has nothing to move: a ring's level is worked out in software, in fill.
-func (p *Player) followRing(bool, int) {}

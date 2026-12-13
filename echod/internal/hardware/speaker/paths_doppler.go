@@ -3,7 +3,6 @@
 package speaker
 
 import (
-	"math"
 	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/config"
@@ -58,16 +57,6 @@ const VolumeSteps = config.VolumeSteps
 
 // mute is the attenuation for step 0.
 const mute = -90
-
-// gainForStep is an even 40 dB from the first step to the top, as a Bluetooth sink's is: no curve has
-// been read off a unit.
-func gainForStep(_ Output, step int) float32 {
-	if step <= 0 {
-		return 0
-	}
-	step = min(step, VolumeSteps)
-	return float32(math.Pow(10, (float64(step)/VolumeSteps-1)*40/20))
-}
 
 // softRef is false: the DSP has its own reference.
 const softRef = false
