@@ -32,6 +32,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/godbus/dbus/v5"
@@ -224,6 +225,13 @@ type Feature struct {
 	// (sliderMove): a short while, since most phones say nothing back, and a press after it always
 	// counts.
 	ours map[string]time.Time
+	// handed is the levels handed to each received stream within echoFor, by PCM path. bluez-alsa says
+	// each of them back a moment later, which is an older one by then while the volume is being turned,
+	// and not the phone's slider (phoneSlider).
+	handed map[string][]handedLevel
+	// slid is one more than the step the phone's slider is setting the device's volume to, while it
+	// does: the phone is there already, and is not told (handLevel).
+	slid atomic.Int32
 	// volModes is, for each received stream by PCM path, the volume mode last put on it and when: its
 	// volume made the device's, or left to scale its own audio. A look puts right a stream whose mode
 	// is not what Bluetooth sets the volume says now, or that bluez-alsa no longer has (volumeMode).
@@ -1030,6 +1038,34 @@ func (f *Feature) oneVolume(al *bluealsa.Client, p bluealsa.PCM) {
 // level handed to it from here, rounded: within echoFor of handing it. Called with mu held.
 func (f *Feature) echoing(path string, now time.Time) bool { return now.Before(f.ours[path]) }
 
+// handedLevel is a level handed to a phone from here, and when.
+type handedLevel struct {
+	level int
+	at    time.Time
+}
+
+// noteHanded notes level as handed to the stream at path from here. Called with mu held.
+func (f *Feature) noteHanded(path string, level int, now time.Time) {
+	f.levels[path] = level
+	f.ours[path] = now.Add(echoFor)
+	if f.handed == nil {
+		f.handed = map[string][]handedLevel{}
+	}
+	kept := slices.DeleteFunc(f.handed[path], func(h handedLevel) bool { return now.Sub(h.at) >= echoFor })
+	f.handed[path] = append(kept, handedLevel{level, now})
+}
+
+// saidBack is whether level is one handed to the stream at path before the last one, said back late.
+// Called with mu held.
+func (f *Feature) saidBack(path string, level int, now time.Time) bool {
+	for _, h := range f.handed[path] {
+		if h.level == level && now.Sub(h.at) < echoFor {
+			return true
+		}
+	}
+	return false
+}
+
 // echoFor is how long after a level is handed to a phone a level read from it may be that one said
 // back, rounded.
 const echoFor = 2 * time.Second
@@ -1055,8 +1091,17 @@ func holdForJoin(tone []speaker.Note, joined string) []speaker.Note {
 }
 
 // handLevel passes the device's new volume step to the goroutine that tells the phone, replacing one
-// still waiting: only the latest matters, and one goroutine keeps them in order. Never blocks.
+// still waiting: only the latest matters, and one goroutine keeps them in order. Never blocks. A step the
+// phone's own slider set is not handed back to it, and one waiting from before is out of date: the two
+// took turns setting each other otherwise, up and down for as long as the music played.
 func (f *Feature) handLevel(step int) {
+	if f.slid.Load() == int32(step)+1 {
+		select {
+		case <-f.levelTo:
+		default:
+		}
+		return
+	}
 	for {
 		select {
 		case f.levelTo <- step:
@@ -1099,16 +1144,23 @@ func (f *Feature) phoneSlider(al pcmSetter, p bluealsa.PCM) {
 		f.putMode(al, p)
 		return
 	}
-	level := p.Level()
+	level, now := p.Level(), time.Now()
 	f.mu.Lock()
 	last, known := f.levels[string(p.Path)]
-	ours := f.echoing(string(p.Path), time.Now())
+	ours := f.echoing(string(p.Path), now)
+	moved := sliderSets(shared, level, last, known, ours)
+	if moved && f.saidBack(string(p.Path), level, now) {
+		f.mu.Unlock()
+		return // not noted either: if the phone did stay there, a look after echoFor takes it
+	}
 	f.levels[string(p.Path)] = level
 	f.mu.Unlock()
-	if !sliderSets(shared, level, last, known, ours) {
+	if !moved {
 		return
 	}
+	f.slid.Store(int32(stepFor(level)) + 1)
 	sliderTo(level)
+	f.slid.Store(0)
 }
 
 // followSlider is a look's turn at the phone that has the speaker: its stream as this look found it,
@@ -1129,13 +1181,21 @@ func (f *Feature) tellPhone(step int) {
 	}
 	al, pcms := f.receivingPCMs()
 	for _, p := range pcms {
-		if !p.Running || stepFor(p.Level()) == step {
+		if !p.Running {
 			continue
 		}
 		level := levelFor(step)
 		f.mu.Lock()
-		f.levels[string(p.Path)] = level
-		f.ours[string(p.Path)] = time.Now().Add(echoFor)
+		// The level last handed to it, not p's, which is behind while the volume is being turned.
+		at, known := f.levels[string(p.Path)]
+		if !known {
+			at = p.Level()
+		}
+		if stepFor(at) == step {
+			f.mu.Unlock()
+			continue
+		}
+		f.noteHanded(string(p.Path), level, time.Now())
 		f.mu.Unlock()
 		if err := al.SetLevel(p, level); err != nil {
 			slog.Warn("bluetooth: handing a phone the volume", "err", err)

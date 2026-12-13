@@ -100,11 +100,12 @@ func (f *Feature) volumeMode(al pcmSetter, p bluealsa.PCM, shared bool, step int
 		}
 	}
 	f.mu.Lock()
-	f.levels[path] = level
 	if shared {
-		f.ours[path] = time.Now().Add(echoFor)
+		f.noteHanded(path, level, time.Now())
 	} else {
+		f.levels[path] = level
 		delete(f.ours, path)
+		delete(f.handed, path)
 	}
 	f.volModes[path] = volMode{shared: shared, at: time.Now()}
 	f.mu.Unlock()

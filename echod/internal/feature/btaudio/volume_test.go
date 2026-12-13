@@ -4,8 +4,10 @@ package btaudio
 
 import (
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/config"
@@ -284,5 +286,59 @@ func TestQuickTurnsEndAsTheSwitchDid(t *testing.T) {
 	f.mu.Unlock()
 	if !shared {
 		t.Error("noted as not shared with the switch on")
+	}
+}
+
+// While the volume is turned here, the levels handed to the phone come back late, older than the last
+// one: none of them is its slider. A level never handed to it is, at once, and so is one the phone
+// stays at once the echoes are over.
+func TestLevelsSaidBackLateAreNoSlider(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f, set := volumeFeature(t)
+		al := &fakeAlsa{}
+		f.volumeMode(al, phonePCM(levelFor(12), false), true, 12)
+		f.mu.Lock()
+		for _, step := range []int{9, 13, 9, 14} {
+			f.noteHanded(phonePath, levelFor(step), time.Now())
+		}
+		f.mu.Unlock()
+		for _, step := range []int{12, 9, 13, 9, 14} {
+			f.phoneSlider(al, phonePCM(levelFor(step), false))
+		}
+		if len(*set) != 0 {
+			t.Fatalf("its own levels said back set the volume to %v", *set)
+		}
+		f.phoneSlider(al, phonePCM(100, false))
+		if !slices.Equal(*set, []int{100}) {
+			t.Fatalf("the slider moved to 100, the volume set by %v", *set)
+		}
+		f.mu.Lock()
+		f.noteHanded(phonePath, levelFor(5), time.Now())
+		f.noteHanded(phonePath, levelFor(20), time.Now())
+		f.mu.Unlock()
+		f.phoneSlider(al, phonePCM(levelFor(5), false))
+		time.Sleep(echoFor)
+		f.phoneSlider(al, phonePCM(levelFor(5), false))
+		if !slices.Equal(*set, []int{100, levelFor(5)}) {
+			t.Errorf("the phone stayed at step 5, the volume set by %v", *set)
+		}
+	})
+}
+
+// A step the phone's slider set is not handed back to it, nor is one still waiting from before; one the
+// night volume held back is.
+func TestTheSlidersOwnStepIsNotHandedBack(t *testing.T) {
+	f := &Feature{levelTo: make(chan int, 1)}
+	f.handLevel(4)
+	f.slid.Store(9 + 1)
+	f.handLevel(9)
+	select {
+	case got := <-f.levelTo:
+		t.Errorf("handed %d back to the phone", got)
+	default:
+	}
+	f.handLevel(7)
+	if got := <-f.levelTo; got != 7 {
+		t.Errorf("handed %d, want where the device stopped, 7", got)
 	}
 }
