@@ -310,3 +310,49 @@ func TestAvailableLatchesOnceSampled(t *testing.T) {
 		t.Fatal("available was taken back by a lost reading between rounds")
 	}
 }
+
+// Music Assistant ends the old stream and starts the new one within a moment, and each message waits in
+// a channel of its own. Taken in the wrong order, the old stream's end ended the new one, and its track
+// was silent.
+func TestAnOldStreamsEndDoesNotEndTheNewOne(t *testing.T) {
+	config.Use(filepath.Join(t.TempDir(), "state.json"))
+	start := protocol.StreamStart{Player: &protocol.StreamStartPlayer{
+		Codec: "pcm", SampleRate: speaker.Rate, Channels: speaker.Channels, BitDepth: speaker.Bits,
+	}}
+	s := &session{
+		client: protocol.NewClientFromConn(protocol.Config{}, nil),
+		clock:  converged(),
+		out:    newOut(&speaker.Player{}),
+		bg:     &speaker.Arbiter{},
+		report: func(string) {},
+	}
+	s.out.use(s.clock, &s.fed)
+	s.began(start)
+	old := s.dec
+	if old == nil {
+		t.Fatal("the first stream did not start")
+	}
+
+	// The old stream was sent 20 s ahead, and the new one's first chunks are here already.
+	s.lastTS = 20_000_000
+	for _, ts := range []int64{20_100_000, 300_000, 400_000} {
+		s.client.AudioChunks <- protocol.AudioChunk{Timestamp: ts, Data: make([]byte, 4*480)}
+	}
+	s.client.StreamEnd <- protocol.StreamEnd{Roles: []string{"player"}}
+	s.began(start)
+	if s.dec == nil || len(s.client.StreamEnd) != 0 {
+		t.Fatalf("the old end still waits (%d) beside the new stream", len(s.client.StreamEnd))
+	}
+
+	if s.lastTS != 400_000 || s.opened {
+		t.Errorf("the new stream's waiting chunks were not played: last %d", s.lastTS)
+	}
+
+	// With no stream running, an end that waits is the starting one's: it stays for after the start.
+	s.ended()
+	s.client.StreamEnd <- protocol.StreamEnd{}
+	s.settle()
+	if len(s.client.StreamEnd) != 1 {
+		t.Error("the starting stream's own end was taken before it")
+	}
+}

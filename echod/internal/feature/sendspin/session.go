@@ -246,22 +246,12 @@ func (s *session) run(ctx context.Context) error {
 		// Music Assistant ends the stream instead, but the spec has this for seeks and other servers
 		// may use it. A clear names the roles it is for, and only the player's is audio.
 		case clear := <-s.client.StreamClear:
-			if names(clear.Roles, "player") {
-				s.cleared()
-			}
+			s.clearedFor(clear)
 
 		// An end names its roles too, and Music Assistant ends the artwork stream on its own: taken
 		// for the player's, that stopped the music along with the picture.
 		case end := <-s.client.StreamEnd:
-			if names(end.Roles, "artwork") {
-				s.unpictured()
-			}
-			if !names(end.Roles, "player") {
-				continue
-			}
-			late, dropped := s.out.misses()
-			slog.Info("sendspin stream end", "queued_ms", s.out.queuedMs(), "late", late, "dropped", dropped)
-			s.ended()
+			s.endedFor(end)
 
 		case chunk, ok := <-s.client.AudioChunks:
 			if !ok {
@@ -294,11 +284,70 @@ func (s *session) run(ctx context.Context) error {
 	}
 }
 
+// settle does the clears and the end that wait beside a new stream's start, before the start. They are
+// the old stream's: each kind of message has a channel of its own and select takes any that is ready, so
+// an end sent before the start could be taken after it, and the new track was silent to its end. It
+// returns the new stream's chunks that wait already, which an end would drop with the old one's.
+func (s *session) settle() []protocol.AudioChunk {
+	if s.dec == nil || len(s.client.StreamEnd)+len(s.client.StreamClear) == 0 {
+		return nil // nothing waits, or nothing it could be for but the stream starting
+	}
+	fresh := s.freshChunks()
+	for {
+		select {
+		case clear := <-s.client.StreamClear:
+			s.clearedFor(clear)
+		case end := <-s.client.StreamEnd:
+			s.endedFor(end)
+		default:
+			return fresh
+		}
+	}
+}
+
+// freshChunks takes what waits to be decoded and returns the new stream's: a server sends ahead, so where
+// a new track replaces one its timestamps go back.
+func (s *session) freshChunks() []protocol.AudioChunk {
+	var fresh []protocol.AudioChunk
+	for last := s.lastTS; ; {
+		select {
+		case c := <-s.client.AudioChunks:
+			if len(fresh) > 0 || c.Timestamp < last {
+				fresh = append(fresh, c)
+			}
+			last = c.Timestamp
+		default:
+			return fresh
+		}
+	}
+}
+
+// clearedFor is a clear, if it is for the player.
+func (s *session) clearedFor(clear protocol.StreamClear) {
+	if names(clear.Roles, "player") {
+		s.cleared()
+	}
+}
+
+// endedFor is an end, for the roles it names.
+func (s *session) endedFor(end protocol.StreamEnd) {
+	if names(end.Roles, "artwork") {
+		s.unpictured()
+	}
+	if !names(end.Roles, "player") {
+		return
+	}
+	late, dropped := s.out.misses()
+	slog.Info("sendspin stream end", "queued_ms", s.out.queuedMs(), "late", late, "dropped", dropped)
+	s.ended()
+}
+
 // began builds the decoder for the negotiated format and takes the speaker.
 func (s *session) began(start protocol.StreamStart) {
 	if start.Player == nil {
 		return
 	}
+	fresh := s.settle()
 	p := start.Player
 
 	// FLAC arrives as bare frames; what makes them a stream is this.
@@ -339,6 +388,9 @@ func (s *session) began(start protocol.StreamStart) {
 		s.report(statePlaying)
 	}
 	slog.Info("sendspin stream", "codec", p.Codec, "rate", p.SampleRate, "ch", p.Channels, "bits", p.BitDepth)
+	for _, c := range fresh {
+		s.heard(c)
+	}
 }
 
 // cleared drops what has not been heard, both what is still coded and what is queued. It says nothing
