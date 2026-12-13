@@ -59,6 +59,11 @@ type session struct {
 	lastTS int64
 	opened bool
 
+	// held is what has arrived and waits to be decoded where decoding is paced (pace.go), and due when
+	// the next of it is. The session goroutine's only.
+	held []protocol.AudioChunk
+	due  *time.Timer
+
 	// muted and level are the device's own mute and level, as the player last applied them, whoever
 	// changed them: Music Assistant, Home Assistant, a button or a voice request. They are atomics
 	// because the hooks that set them run on whoever made the change.
@@ -257,7 +262,10 @@ func (s *session) run(ctx context.Context) error {
 			if !ok {
 				return nil
 			}
-			s.heard(chunk)
+			s.take(chunk)
+
+		case <-s.dueC():
+			s.next()
 
 		case cmd := <-s.client.ControlMsgs:
 			s.told(cmd)
@@ -309,13 +317,21 @@ func (s *session) settle() []protocol.AudioChunk {
 // a new track replaces one its timestamps go back.
 func (s *session) freshChunks() []protocol.AudioChunk {
 	var fresh []protocol.AudioChunk
-	for last := s.lastTS; ; {
+	last := s.lastTS
+	sort := func(c protocol.AudioChunk) {
+		if len(fresh) > 0 || c.Timestamp < last {
+			fresh = append(fresh, c)
+		}
+		last = c.Timestamp
+	}
+	for _, c := range s.held {
+		sort(c)
+	}
+	s.held = nil
+	for {
 		select {
 		case c := <-s.client.AudioChunks:
-			if len(fresh) > 0 || c.Timestamp < last {
-				fresh = append(fresh, c)
-			}
-			last = c.Timestamp
+			sort(c)
 		default:
 			return fresh
 		}
@@ -348,6 +364,7 @@ func (s *session) began(start protocol.StreamStart) {
 		return
 	}
 	fresh := s.settle()
+	s.playHeld() // the old stream's, and its decoder's
 	p := start.Player
 
 	// FLAC arrives as bare frames; what makes them a stream is this.
@@ -389,14 +406,15 @@ func (s *session) began(start protocol.StreamStart) {
 	}
 	slog.Info("sendspin stream", "codec", p.Codec, "rate", p.SampleRate, "ch", p.Channels, "bits", p.BitDepth)
 	for _, c := range fresh {
-		s.heard(c)
+		s.take(c)
 	}
 }
 
 // cleared drops what has not been heard, both what is still coded and what is queued. It says nothing
 // about the room: a clear is a seek, and the stream carries on after it.
 func (s *session) cleared() {
-	drained := 0
+	drained := len(s.held)
+	s.held = nil
 	for {
 		select {
 		case <-s.client.AudioChunks:
@@ -610,7 +628,7 @@ func (s *session) heard(chunk protocol.AudioChunk) {
 		drift, corrected := s.out.drifting()
 		slog.Info("sendspin ahead",
 			"queued_ms", s.out.queuedMs(),
-			"undecoded", len(s.client.AudioChunks),
+			"undecoded", len(s.client.AudioChunks)+len(s.held),
 			"lead_ms", (chunk.Timestamp-s.clock.ServerMicrosNow())/1000,
 			"late", late,
 			"dropped", dropped,

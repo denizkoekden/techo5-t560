@@ -344,6 +344,7 @@ func TestAnOldStreamsEndDoesNotEndTheNewOne(t *testing.T) {
 		t.Fatalf("the old end still waits (%d) beside the new stream", len(s.client.StreamEnd))
 	}
 
+	s.playHeld() // where decoding is paced
 	if s.lastTS != 400_000 || s.opened {
 		t.Errorf("the new stream's waiting chunks were not played: last %d", s.lastTS)
 	}
