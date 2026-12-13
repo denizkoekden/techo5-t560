@@ -67,6 +67,9 @@ func TestANetworkSentGoesThroughItsSteps(t *testing.T) {
 	if w := post(h, url.Values{"net": {"Home"}, "key": {"short"}}); !strings.Contains(w.Body.String(), `role="alert"`) || len(s.sent) != 0 {
 		t.Fatal("a password too short was taken")
 	}
+	if w := post(h, url.Values{"net": {"Home"}, "key": {""}}); !strings.Contains(w.Body.String(), "Home needs its password") || len(s.sent) != 0 {
+		t.Fatal("a secured network was taken without its password")
+	}
 	if w := post(h, url.Values{"net": {""}, "name": {" "}}); w.Code != http.StatusOK || len(s.sent) != 0 {
 		t.Fatal("a network with no name was taken")
 	}

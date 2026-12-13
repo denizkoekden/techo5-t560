@@ -18,8 +18,8 @@ import (
 
 // pageWords is the page in one language.
 type pageWords struct {
-	Lang, Title, Pick, Other, Name, Key, KeyHint, Join, Failed, Bad, None string
-	Press, PressSay, Joining, JoiningSay, JoiningBack                     string
+	Lang, Title, Pick, Other, Name, Key, KeyHint, Join, Failed, Bad, NoKey, None string
+	Press, PressSay, Joining, JoiningSay, JoiningBack                            string
 }
 
 var pageEnglish = pageWords{
@@ -27,6 +27,7 @@ var pageEnglish = pageWords{
 	Key: "Password", KeyHint: "Leave it empty for an open network.", Join: "Connect",
 	Failed: "Could not connect to %s. Check the password and try again.",
 	Bad:    "A password has 8 to 63 characters, and the network needs a name.",
+	NoKey:  "%s needs its password.",
 	None:   "No networks were found. Type the name of yours.",
 	Press:  "Press the action button", PressSay: "Press the button with the dot on top of the device. That confirms it's you.",
 	Joining: "Connecting…", JoiningSay: "The device now leaves this hotspot and connects to %s. You can close this page.",
@@ -38,6 +39,7 @@ var pageGerman = pageWords{
 	Key: "Passwort", KeyHint: "Bei einem offenen Netz leer lassen.", Join: "Verbinden",
 	Failed: "Keine Verbindung mit %s. Prüf das Passwort und versuch es noch einmal.",
 	Bad:    "Ein Passwort hat 8 bis 63 Zeichen, und das Netz braucht einen Namen.",
+	NoKey:  "%s braucht ein Passwort.",
 	None:   "Kein Netz gefunden. Gib den Namen deines Netzes ein.",
 	Press:  "Drück die Aktionstaste", PressSay: "Drück oben auf dem Gerät die Taste mit dem Punkt. Damit bestätigst du, dass du es bist.",
 	Joining: "Verbinde …", JoiningSay: "Das Gerät verlässt jetzt diesen Hotspot und verbindet sich mit %s. Du kannst die Seite schließen.",
@@ -151,6 +153,11 @@ func (h *hotspot) page() http.Handler {
 			draw(w, r, wordsFor(r.Header.Get("Accept-Language")).Bad)
 			return
 		}
+		// Without its password a secured network would be tried as an open one: seen, and never joined.
+		if key == "" && h.secured(ssid) {
+			draw(w, r, strings.Replace(wordsFor(r.Header.Get("Accept-Language")).NoKey, "%s", ssid, 1))
+			return
+		}
 		h.mu.Lock()
 		if h.at == stepPick {
 			select {
@@ -162,6 +169,18 @@ func (h *hotspot) page() http.Handler {
 		h.mu.Unlock()
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 	})
+}
+
+// secured is whether a network heard before the hotspot opened wants a password.
+func (h *hotspot) secured(ssid string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, n := range h.nets {
+		if n.SSID == ssid {
+			return n.Secured
+		}
+	}
+	return false
 }
 
 // bars is a signal in dBm as one to four bars.
