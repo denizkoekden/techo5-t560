@@ -248,7 +248,7 @@ func shairportConf(name, metaPipe string, airplay2, setsVolume bool) string {
 	name = %s;
 	output_backend = "stdout";
 	mdns_backend = "avahi";
-	interpolation = "soxr";
+	interpolation = "%s";
 %s};
 sessioncontrol = {
 	session_timeout = 60;
@@ -266,7 +266,7 @@ metadata = {
 	pipe_name = %s;
 	pipe_timeout = 5000;
 };
-`, confString(name), listen, audioRate, audioChannels, yesNo(home.HasScreen()), confString(metaPipe))
+`, confString(name), interpolation, listen, audioRate, audioChannels, yesNo(home.HasScreen()), confString(metaPipe))
 }
 
 // airplayName is the device's name as AirPlay advertises it: cut to fit one DNS label
