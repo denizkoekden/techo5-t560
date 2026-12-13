@@ -437,7 +437,7 @@ var dials map[uint16]dial
 // turnEvery is how far apart a turning knob is reported. A hand does 30 steps a second, and every report
 // lights the ring, clicks, sets the level and tells Home Assistant: reported one by one, they left the
 // Echo 1st gen's one core no time for the music.
-const turnEvery = 150 * time.Millisecond
+const turnEvery = 100 * time.Millisecond
 
 // turned takes a knob's steps. The first is reported at once, and what it turns after that together,
 // every turnEvery, until it rests.
