@@ -1795,7 +1795,7 @@ func (p *Player) Chime(level float64, notes ...Note) {
 	var out []int16
 	peakCap := p.toneCapAt(0)
 	for _, n := range notes {
-		out = append(out, toneCapped(n, level, peakCap)...)
+		out = append(out, toneKept(n, level, peakCap)...)
 	}
 	p.Overlay(out)
 }
@@ -1938,6 +1938,44 @@ func (p *Player) CapRing(pcm []int16) []int16 {
 	for i, v := range pcm {
 		out[i] = int16(float64(v) * k)
 	}
+	return out
+}
+
+// tones keeps the notes last rendered (toneKept).
+var tones struct {
+	sync.Mutex
+	kept map[toneKey][]int16
+}
+
+type toneKey struct {
+	freq       float64
+	ms         int
+	level, cap float64
+}
+
+const (
+	tonesKept  = 16  // notes
+	toneKeptMs = 300 // and none longer than this
+)
+
+// toneKept is toneCapped, with a short note rendered once: the volume's click sounds again and again as a
+// knob turns or a button is held, and its sine costs more than the rest of the step. The samples are
+// shared, and not to be written to.
+func toneKept(n Note, level, peakCap float64) []int16 {
+	if n.Clip != nil || n.Ms > toneKeptMs {
+		return toneCapped(n, level, peakCap)
+	}
+	k := toneKey{n.Freq, n.Ms, level, peakCap}
+	tones.Lock()
+	defer tones.Unlock()
+	if out, ok := tones.kept[k]; ok {
+		return out
+	}
+	if tones.kept == nil || len(tones.kept) >= tonesKept {
+		tones.kept = map[toneKey][]int16{}
+	}
+	out := toneCapped(n, level, peakCap)
+	tones.kept[k] = out
 	return out
 }
 

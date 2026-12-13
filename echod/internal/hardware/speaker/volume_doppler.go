@@ -33,8 +33,9 @@ const volumeLag = 80 * time.Millisecond
 // in front of it back up: a little early is a short dip, a little late is the music at the ring's level.
 const volumeEarly = 20 * time.Millisecond
 
-// volumeEvery keeps a slider being dragged from starting a process for every step of it.
-const volumeEvery = 100 * time.Millisecond
+// volumeEvery keeps a slider being dragged, or the ring being turned, from starting a process for every
+// step of it: one takes 50 ms of the core, and 160 ms to finish while music plays.
+const volumeEvery = 250 * time.Millisecond
 
 // volumeSettle holds the first value back: the player starts at the top step and gets the saved one a
 // moment later, and the top one is +24 dB.
