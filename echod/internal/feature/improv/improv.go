@@ -169,6 +169,7 @@ func (m *Improv) Run(ctx context.Context) error {
 		<-ctx.Done()
 		return nil
 	}
+	endLeftover(ctx)
 	boot := time.NewTimer(bootGrace)
 	defer boot.Stop()
 	retries := bootRetries
@@ -321,7 +322,13 @@ func (m *Improv) session(ctx context.Context, w why) bool {
 	defer ring.Release()
 	ring.Play(led.EffectPulse, ringColor)
 
-	s := &run{p: p, state: state, scan: wifi.Scan, join: wifi.Join}
+	spot := newHotspot(ctx, name)
+	defer spot.close()
+	aloneT := time.NewTimer(hotspotAlone)
+	defer aloneT.Stop()
+	var fromSpot *proto.WiFi // a network the hotspot's page sent, until the press it waits for
+
+	s := &run{p: p, state: state, scan: spot.scanned, join: wifi.Join}
 	idleT := time.NewTimer(idle)
 	defer idleT.Stop()
 	mostT := time.NewTimer(most)
@@ -347,10 +354,49 @@ func (m *Improv) session(ctx context.Context, w why) bool {
 		}
 	}()
 
+	trying := ""
+	join := func(wf proto.WiFi) {
+		joining, trying = true, wf.SSID
+		spot.show(stepJoin)
+		go func() {
+			spot.leave(ctx)
+			err := s.joinSent(ctx, wf)
+			r := joinResult{err: err}
+			if err == nil {
+				r.url = setupURL(ctx)
+			}
+			joined <- r
+		}()
+	}
+	// taken joins the network the hotspot's page sent once that is allowed.
+	taken := func() {
+		if fromSpot == nil || s.state != proto.Authorized {
+			return
+		}
+		wf := *fromSpot
+		fromSpot = nil
+		slog.Info("improv: joining the network sent on the hotspot's page", "ssid", wf.SSID)
+		s.setState(proto.Provisioning)
+		join(wf)
+	}
+
 	for {
 		select {
 		case <-ctx.Done():
 			return true
+		case <-aloneT.C:
+			spot.lonely()
+		case <-spot.touches():
+			if !joining && doneC == nil {
+				resetTimer(idleT, idle)
+			}
+		case wf := <-spot.asks():
+			if s.state == proto.AuthorizationRequired {
+				slog.Info("improv: the hotspot's page sent a network, waiting for a button press", "ssid", wf.SSID)
+				chimeSaying(speaker.TonePairing, "offer_press")
+			}
+			fromSpot = &wf
+			taken()
 		case <-idleT.C:
 			slog.Info("improv: nothing sent, closing")
 			chime(speaker.TonePairingOff)
@@ -371,19 +417,12 @@ func (m *Improv) session(ctx context.Context, w why) bool {
 				s.setState(proto.Authorized)
 				chime(speaker.ToneBTConnect)
 				resetTimer(idleT, idle)
+				taken()
 			}
 		case b := <-commands:
 			resetTimer(idleT, idle)
 			if wf, ok := s.command(ctx, b); ok {
-				joining = true
-				go func() {
-					err := s.joinSent(ctx, wf)
-					r := joinResult{err: err}
-					if err == nil {
-						r.url = setupURL(ctx)
-					}
-					joined <- r
-				}()
+				join(wf)
 			}
 		case r := <-joined:
 			joining = false
@@ -393,6 +432,7 @@ func (m *Improv) session(ctx context.Context, w why) bool {
 				s.setState(proto.Authorized)
 				chimeSaying(speaker.FailureSound(), "failed")
 				resetTimer(idleT, idle)
+				spot.back(ctx, trying)
 				continue
 			}
 			url := r.url

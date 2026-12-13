@@ -24,6 +24,9 @@ import (
 // iface is the Wi-Fi interface: wlan0 on every Echo, mlan0 on the Surface RT.
 var iface = layout.WifiInterface
 
+// Interface is the Wi-Fi's network interface.
+func Interface() string { return iface() }
+
 const (
 	ctrlDir = "/run/wpa"
 
