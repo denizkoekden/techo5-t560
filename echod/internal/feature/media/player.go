@@ -57,6 +57,8 @@ const (
 )
 
 type Player struct {
+	volumeSave volumeSave
+
 	mp     *esphome.MediaPlayer
 	vol    *esphome.Number
 	jack   *esphome.BinarySensor
@@ -610,8 +612,10 @@ func build() *Player {
 		}
 		switch e.Name {
 		case buttons.VolumeUp:
+			p.volumeSave.hold()
 			p.Adjust(1)
 		case buttons.VolumeDown:
+			p.volumeSave.hold()
 			p.Adjust(-1)
 		}
 	})
