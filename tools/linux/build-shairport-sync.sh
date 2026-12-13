@@ -54,6 +54,8 @@
 #   TECHO5_INPUTS  where the Alpine armv7 minirootfs is (default: inputs/ in this repository)
 #   APK            a static apk for this machine (default ~/apk/apk.static, as build-ffmpeg.sh uses)
 #   WORK           scratch (default ~/shairport-sync-build; ROOTS=fresh makes its Alpine root again)
+#   ARM_CPU        zig's name for the processor (default cortex_a53; cortex_a8 for the Echo 1st gen, which has no
+#                  hardware division)
 #   J              parallel jobs (default: the number of CPUs)
 set -euo pipefail
 ROOT=${TECHO5_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}
@@ -61,6 +63,7 @@ INPUTS=${TECHO5_INPUTS:-$ROOT/inputs}
 APK=${APK:-$HOME/apk/apk.static}
 WORK=${WORK:-$HOME/shairport-sync-build}
 J=${J:-$(nproc)}
+ARM_CPU=${ARM_CPU:-cortex_a53}
 OUT=$ROOT/bin
 SPS_VERSION=5.6.3
 SPS_SHA256=670f9cefdb9c2d70f7df71890e63ab0a31d08a815dd0734245d935bfd01e766e
@@ -107,7 +110,7 @@ fetch ffmpeg-$FF_VERSION.tar.xz https://ffmpeg.org/releases/ffmpeg-$FF_VERSION.t
 # them too), with the Alpine root's headers and libraries. LDFLAGS=-s strips the binaries as they link.
 cat > "$WORK/bin/armcc" <<EOF
 #!/bin/sh
-exec zig cc -target arm-linux-musleabihf -mcpu=cortex_a53 -isystem "$SYS/usr/include" -L"$SYS/usr/lib" "\$@"
+exec zig cc -target arm-linux-musleabihf -mcpu=$ARM_CPU -isystem "$SYS/usr/include" -L"$SYS/usr/lib" "\$@"
 EOF
 sed 's/zig cc/zig c++/' "$WORK/bin/armcc" > "$WORK/bin/armcxx"
 chmod +x "$WORK/bin/armcc" "$WORK/bin/armcxx"
