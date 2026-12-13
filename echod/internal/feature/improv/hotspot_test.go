@@ -46,12 +46,12 @@ func TestAPhoneLookingForTheInternetIsSentToThePage(t *testing.T) {
 
 func TestThePageListsTheNetworks(t *testing.T) {
 	body := get(pageHotspot().page(), "http://"+hotspotIP+"/", "de-DE,de;q=0.9").Body.String()
-	for _, want := range []string{`lang="de"`, `value="Home" checked`, "&lt;b&gt;"} {
+	for _, want := range []string{`lang="de"`, `<span>Home</span>`, `name="key0"`, "&lt;b&gt;"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in the page", want)
 		}
 	}
-	for _, not := range []string{"<b>", "Campus", "Setup Echo", "ZgotmplZ"} {
+	for _, not := range []string{"<b>", "Campus", "Setup Echo", "ZgotmplZ", " checked", `name="key1"`} {
 		if strings.Contains(body, not) {
 			t.Errorf("%q is in the page", not)
 		}
@@ -64,22 +64,22 @@ func TestThePageListsTheNetworks(t *testing.T) {
 func TestANetworkSentGoesThroughItsSteps(t *testing.T) {
 	s := pageHotspot()
 	h := s.page()
-	if w := post(h, url.Values{"net": {"Home"}, "key": {"short"}}); !strings.Contains(w.Body.String(), `role="alert"`) || len(s.sent) != 0 {
+	if w := post(h, url.Values{"net": {"0"}, "key0": {"short"}}); !strings.Contains(w.Body.String(), `role="alert"`) || len(s.sent) != 0 {
 		t.Fatal("a password too short was taken")
 	}
-	if w := post(h, url.Values{"net": {"Home"}, "key": {""}}); !strings.Contains(w.Body.String(), "Home needs its password") || len(s.sent) != 0 {
+	if w := post(h, url.Values{"net": {"0"}, "key0": {""}, "keyother": {"password3"}}); !strings.Contains(w.Body.String(), "Home needs its password") || !strings.Contains(w.Body.String(), `value="0" checked`) || len(s.sent) != 0 {
 		t.Fatal("a secured network was taken without its password")
 	}
-	if w := post(h, url.Values{"net": {""}, "name": {" "}}); w.Code != http.StatusOK || len(s.sent) != 0 {
+	if w := post(h, url.Values{"net": {"other"}, "name": {" "}}); w.Code != http.StatusOK || len(s.sent) != 0 {
 		t.Fatal("a network with no name was taken")
 	}
-	if w := post(h, url.Values{"net": {""}, "name": {"Hidden"}, "key": {"password1"}}); w.Code != http.StatusSeeOther {
+	if w := post(h, url.Values{"net": {"other"}, "name": {"Hidden"}, "keyother": {"password1"}, "key0": {"password9"}}); w.Code != http.StatusSeeOther {
 		t.Fatal("code", w.Code)
 	}
 	if got := <-s.sent; got.SSID != "Hidden" || got.Passphrase != "password1" {
 		t.Fatalf("sent %+v", got)
 	}
-	post(h, url.Values{"net": {"Home"}, "key": {"password2"}})
+	post(h, url.Values{"net": {"0"}, "key0": {"password2"}})
 	if len(s.sent) != 0 {
 		t.Fatal("a second network was taken while the first waits")
 	}
@@ -149,5 +149,21 @@ func TestNoHotspotIsHarmless(t *testing.T) {
 	h.close()
 	if h.asks() != nil || h.touches() != nil {
 		t.Error("channels from no hotspot")
+	}
+}
+
+// A network from the list goes out by its name, an open one without a password.
+func TestANetworkPickedFromTheList(t *testing.T) {
+	for pick, want := range map[string]proto.WiFi{"0": {SSID: "Home", Passphrase: "password1"}, "1": {SSID: `<b>"Cafe"</b>`}} {
+		s := pageHotspot()
+		post(s.page(), url.Values{"net": {pick}, "key0": {"password1"}, "name": {"else"}})
+		select {
+		case got := <-s.sent:
+			if got != want {
+				t.Errorf("sent %+v, want %+v", got, want)
+			}
+		default:
+			t.Errorf("%s was not taken", pick)
+		}
 	}
 }
