@@ -4,6 +4,7 @@ package speaker
 
 import (
 	"math"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -83,6 +84,10 @@ func TestSendVolumesKeepsTheLatest(t *testing.T) {
 		asks := make(chan volumeAsk)
 		var sent []int
 		go sendVolumes(asks, func(v int) error { sent = append(sent, v); return nil })
+		asks <- volumeAsk{175, time.Now()} // the player starts at the top
+		time.Sleep(volumeSettle / 2)
+		asks <- volumeAsk{90, time.Now()} // the saved volume
+		time.Sleep(volumeSettle)
 		for v := 100; v < 110; v++ {
 			asks <- volumeAsk{v, time.Now()}
 			time.Sleep(5 * time.Millisecond)
@@ -90,8 +95,8 @@ func TestSendVolumesKeepsTheLatest(t *testing.T) {
 		time.Sleep(time.Second)
 		close(asks)
 		synctest.Wait()
-		if len(sent) != 2 || sent[0] != 100 || sent[1] != 109 {
-			t.Errorf("sent %v, want the first and the last", sent)
+		if !slices.Equal(sent, []int{90, 100, 109}) {
+			t.Errorf("sent %v, want the saved volume, then the first and the last", sent)
 		}
 	})
 }

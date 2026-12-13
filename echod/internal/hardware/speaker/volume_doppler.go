@@ -32,6 +32,10 @@ const volumeLag = 80 * time.Millisecond
 // volumeEvery keeps a slider being dragged from starting a process for every step of it.
 const volumeEvery = 100 * time.Millisecond
 
+// volumeSettle holds the first value back: the player starts at the top step and gets the saved one a
+// moment later, and the top one is +24 dB.
+const volumeSettle = 5 * time.Second
+
 const (
 	fullValue   = 127 // 0 dB at the DAC
 	deviceLeast = 1   // muted music is silenced here, so a ring is not held at zero
@@ -132,7 +136,7 @@ var volumeAsks = func() chan volumeAsk {
 // sendVolumes passes the latest value on when it is due, at most one every volumeEvery.
 func sendVolumes(asks <-chan volumeAsk, send func(int) error) {
 	var next volumeAsk
-	var last time.Time
+	last := time.Now().Add(volumeSettle - volumeEvery)
 	sent, failing := -1, false
 	timer := time.NewTimer(time.Hour)
 	timer.Stop()
