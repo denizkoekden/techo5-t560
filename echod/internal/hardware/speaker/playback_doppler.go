@@ -9,6 +9,7 @@ import (
 	"os"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -49,8 +50,10 @@ func openDevice(cardFormat) (playback, *alsa.Mixer, *os.File, bool, error) {
 }
 
 type pipePlayback struct {
-	f     *os.File
-	first sync.Once
+	f      *os.File
+	rc     syscall.RawConn
+	first  sync.Once
+	closed atomic.Bool
 }
 
 func newPipePlayback(f *os.File) (playback, error) {
@@ -63,17 +66,64 @@ func newPipePlayback(f *os.File) (playback, error) {
 		_ = f.Close()
 		return nil, fmt.Errorf("speaker: %s: %w", speakerPipe, err)
 	}
-	if rc, err := f.SyscallConn(); err == nil {
-		_ = rc.Control(func(fd uintptr) {
-			_, _, _ = syscall.Syscall(syscall.SYS_FCNTL, fd, fSetPipeSize, pipeSize)
-		})
+	rc, err := f.SyscallConn()
+	if err != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("speaker: %s: %w", speakerPipe, err)
 	}
-	return &pipePlayback{f: f}, nil
+	_ = rc.Control(func(fd uintptr) {
+		_, _, _ = syscall.Syscall(syscall.SYS_FCNTL, fd, fSetPipeSize, pipeSize)
+	})
+	return &pipePlayback{f: f, rc: rc}, nil
 }
 
-func (p *pipePlayback) Write(b []byte) (int, error) {
+// Write waits for room in the pipe on the write loop's own thread. Left to the os package, the runtime's
+// poller waits for it, on a thread without the priority: it saw the room late, and then had to hand over,
+// and the queue in front of the DSP ran dry as the volume ring was turned.
+func (p *pipePlayback) Write(b []byte) (n int, err error) {
 	p.first.Do(urgent)
-	return p.f.Write(b)
+	werr := p.rc.Write(func(fd uintptr) bool {
+		n, err = p.writeAll(int32(fd), b)
+		return true
+	})
+	if err == nil {
+		err = werr
+	}
+	return n, err
+}
+
+// pollFD is the kernel's struct pollfd.
+type pollFD struct {
+	fd              int32
+	events, revents int16
+}
+
+const pollOut = 4
+
+// pipeLook is how often a full pipe's writer looks whether it was closed.
+const pipeLook = 100 * time.Millisecond
+
+func (p *pipePlayback) writeAll(fd int32, b []byte) (int, error) {
+	done := 0
+	for done < len(b) {
+		n, err := syscall.Write(int(fd), b[done:])
+		if n > 0 {
+			done += n
+		}
+		switch {
+		case err == nil, errors.Is(err, syscall.EINTR):
+			continue
+		case !errors.Is(err, syscall.EAGAIN):
+			return done, fmt.Errorf("speaker: %s: %w", speakerPipe, err)
+		}
+		if p.closed.Load() {
+			return done, os.ErrClosed
+		}
+		w := pollFD{fd: fd, events: pollOut}
+		look := syscall.NsecToTimespec(pipeLook.Nanoseconds())
+		_, _, _ = syscall.Syscall6(syscall.SYS_PPOLL, uintptr(unsafe.Pointer(&w)), 1, uintptr(unsafe.Pointer(&look)), 0, 0, 0)
+	}
+	return done, nil
 }
 
 // urgent puts the write loop, which calls it, in front of everything else on the one core. The runtime
@@ -93,11 +143,16 @@ func urgent() {
 }
 
 const (
-	goThreads = 4
+	// goThreads leaves one free for the write loop when it comes back from the kernel: with them all at
+	// work, the runtime has it wait for one whatever its priority.
+	goThreads = 8
 	schedFIFO = 1
 )
 
-func (p *pipePlayback) Close() error { return p.f.Close() }
+func (p *pipePlayback) Close() error {
+	p.closed.Store(true)
+	return p.f.Close()
+}
 
 // errNoDelay is Delay's answer: what the queue ahead of the DSP holds is not known here, so Latency is
 // DefaultLatency.

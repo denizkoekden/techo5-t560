@@ -35,7 +35,7 @@ func TestDeviceValueIsFireOSsCurve(t *testing.T) {
 func stubVolume(t *testing.T) *[]int {
 	var told []int
 	was := tellVolume
-	tellVolume = func(v int, _ time.Duration) { told = append(told, v) }
+	tellVolume = func(v int, _ time.Duration, _ bool) { told = append(told, v) }
 	t.Cleanup(func() {
 		tellVolume = was
 		ringStep.Store(0)
@@ -79,24 +79,34 @@ func TestMutedMusicIsSilentUnderARing(t *testing.T) {
 	}
 }
 
-func TestSendVolumesKeepsTheLatest(t *testing.T) {
+func TestSendVolumesGlidesToTheLatest(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		asks := make(chan volumeAsk)
-		var sent []int
-		go sendVolumes(asks, func(v int) error { sent = append(sent, v); return nil })
-		asks <- volumeAsk{175, time.Now()} // the player starts at the top
+		var sent, rests []int
+		go sendVolumes(asks, func(v int, rest bool) error {
+			sent = append(sent, v)
+			if rest {
+				rests = append(rests, v)
+			}
+			return nil
+		})
+		asks <- volumeAsk{175, time.Now(), true} // the player starts at the top
 		time.Sleep(volumeSettle / 2)
-		asks <- volumeAsk{90, time.Now()} // the saved volume
+		asks <- volumeAsk{90, time.Now(), true} // the saved volume, at once: nothing has played yet
 		time.Sleep(volumeSettle)
-		for v := 100; v < 110; v++ {
-			asks <- volumeAsk{v, time.Now()}
-			time.Sleep(5 * time.Millisecond)
-		}
+		asks <- volumeAsk{100, time.Now(), true}
+		time.Sleep(volumeEvery / 2)
+		asks <- volumeAsk{110, time.Now(), true} // turned on before it got there
+		time.Sleep(time.Second)
+		asks <- volumeAsk{150, time.Now().Add(volumeLag), false} // a ring
 		time.Sleep(time.Second)
 		close(asks)
 		synctest.Wait()
-		if !slices.Equal(sent, []int{90, 100, 109}) {
-			t.Errorf("sent %v, want the saved volume, then the first and the last", sent)
+		if want := []int{90, 96, 102, 108, 110, 150}; !slices.Equal(sent, want) {
+			t.Errorf("sent %v, want %v", sent, want)
+		}
+		if want := []int{90, 110, 150}; !slices.Equal(rests, want) {
+			t.Errorf("kept %v for the system image, want %v", rests, want)
 		}
 	})
 }

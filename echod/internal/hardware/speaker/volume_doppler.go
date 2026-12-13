@@ -9,33 +9,48 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
+
+	"github.com/godbus/dbus/v5"
 )
 
 // The Echo 1st gen's volume belongs behind the DSP. Fire OS plays at full level and gives one value,
 // 0 to 175 in half dB with 127 for 0 dB, to the DAC's digital volume and to the DSP, whose equalizer and
 // multiband limiter go by it. Turned down in front of the DSP instead, quiet music loses resolution, and
-// the value stays where it starts, 115, so the top 30 dB are never played. The system image passes what
-// is written to volumePipe on (techo5-dot docs/hardware-doppler.md).
+// the value stays where it starts, 115, so the top 30 dB are never played. Fire OS's audio service takes
+// it over its own D-Bus (techo5-dot docs/hardware-doppler.md).
 //
 // One value holds for everything played, so a ring or a reply louder than the music raises it and the
 // music is turned down here by as much, as on a panel (paths_panel.go).
 
-// volumePipe is a named pipe that takes one value a line.
-const volumePipe = "/run/techo5/volume"
+// The audio service's bus, which the system image starts in Fire OS's root, and what it calls the volume.
+// lipc-set-prop, Amazon's command for it, makes this same call and takes 200 to 400 ms about it, most of
+// them to start.
+const (
+	volumeBus     = "unix:path=/stock/var/run/dbus/system_bus_socket"
+	volumeService = "com.doppler.audio"
+	volumePath    = "/default"
+	volumeMethod  = volumeService + ".setrawVolumeInt"
+)
+
+// volumeLast keeps the last value for the system image, which sets it again before the amplifier comes on.
+const volumeLast = "/run/techo5/volume.last"
 
 // volumeLag is how long a sample takes from the write loop to the DSP: the pipe (21 ms) and the queue
 // (96 ms), less what passing a value on takes.
-const volumeLag = 80 * time.Millisecond
+const volumeLag = 110 * time.Millisecond
 
 // volumeEarly is how much sooner than that the DSP is turned down after a ring, whose end brings the music
 // in front of it back up: a little early is a short dip, a little late is the music at the ring's level.
 const volumeEarly = 20 * time.Millisecond
 
-// volumeEvery keeps a slider being dragged, or the ring being turned, from starting a process for every
-// step of it: one takes 50 ms of the core, and 160 ms to finish while music plays.
-const volumeEvery = 250 * time.Millisecond
+// The volume goes to where it is turned in steps of volumeStride, 3 dB, one every volumeEvery, so the DSP's
+// limiter follows a loud jump: the whole range takes under half a second. A ring's level goes at once, as
+// the music in front of the DSP is turned down for it at the same moment.
+const (
+	volumeStride = 6
+	volumeEvery  = 20 * time.Millisecond
+)
 
 // volumeSettle holds the first value back: the player starts at the top step and gets the saved one a
 // moment later, and the top one is +24 dB.
@@ -85,14 +100,14 @@ func gainForStep(_ Output, step int) float32 {
 }
 
 // moveDevice works out deviceStep again, and tells the DSP after wait, a little sooner for a lower one. It
-// reports whether the step moved. volumeMu is held.
-func moveDevice(wait time.Duration) bool {
+// reports whether the step moved. glide takes the DSP there in steps. volumeMu is held.
+func moveDevice(wait time.Duration, glide bool) bool {
 	step := int32(max(int(mediaStep.Load()), int(ringStep.Load()), deviceLeast))
 	was := deviceStep.Swap(step)
 	if step < was {
 		wait = max(0, wait-volumeEarly)
 	}
-	tellVolume(deviceValue(int(step)), wait)
+	tellVolume(deviceValue(int(step)), wait, glide)
 	return step != was
 }
 
@@ -101,7 +116,7 @@ func volumeChanged(step int) {
 	volumeMu.Lock()
 	defer volumeMu.Unlock()
 	mediaStep.Store(int32(step))
-	moveDevice(0)
+	moveDevice(0, ringStep.Load() == 0)
 }
 
 // followRing is the write loop's word, every period, on whether something louder than the music sounds
@@ -116,30 +131,31 @@ func (p *Player) followRing(on bool, step int) {
 	}
 	volumeMu.Lock()
 	defer volumeMu.Unlock()
-	if moveDevice(volumeLag) && p.sink.Load() == nil {
+	if moveDevice(volumeLag, false) && p.sink.Load() == nil {
 		p.volume.Store(math.Float32bits(gainForStep(p.Output(), int(p.step.Load()))))
 	}
 }
 
 // tellVolume sends a value after wait, unless a newer one is asked for by then. It never waits for the
-// reader: the write loop calls it. A variable for the tests.
-var tellVolume = func(value int, wait time.Duration) {
-	volumeAsks <- volumeAsk{value, time.Now().Add(wait)}
+// DSP: the write loop calls it. A variable for the tests.
+var tellVolume = func(value int, wait time.Duration, glide bool) {
+	volumeAsks <- volumeAsk{value, time.Now().Add(wait), glide}
 }
 
 type volumeAsk struct {
 	value int
 	due   time.Time
+	glide bool
 }
 
 var volumeAsks = func() chan volumeAsk {
 	c := make(chan volumeAsk, 16)
-	go sendVolumes(c, writeVolume)
+	go sendVolumes(c, sendVolume)
 	return c
 }()
 
-// sendVolumes passes the latest value on when it is due, at most one every volumeEvery.
-func sendVolumes(asks <-chan volumeAsk, send func(int) error) {
+// sendVolumes takes the DSP to the latest value from when it is due, at most one value every volumeEvery.
+func sendVolumes(asks <-chan volumeAsk, send func(value int, rest bool) error) {
 	var next volumeAsk
 	last := time.Now().Add(volumeSettle - volumeEvery)
 	sent, failing := -1, false
@@ -157,8 +173,12 @@ func sendVolumes(asks <-chan volumeAsk, send func(int) error) {
 			if next.value == sent {
 				continue
 			}
+			value := next.value
+			if next.glide && sent >= 0 {
+				value = max(sent-volumeStride, min(value, sent+volumeStride))
+			}
 			last = time.Now()
-			if err := send(next.value); err != nil {
+			if err := send(value, value == next.value); err != nil {
 				if !failing {
 					slog.Warn("speaker: the volume did not reach the DSP; trying again", "err", err)
 				}
@@ -166,26 +186,30 @@ func sendVolumes(asks <-chan volumeAsk, send func(int) error) {
 				timer.Reset(time.Second)
 				continue
 			}
-			sent, failing = next.value, false
+			sent, failing = value, false
+			if value != next.value {
+				timer.Reset(volumeEvery)
+			}
 		}
 	}
 }
 
-var volumeFile *os.File // sendVolumes' alone
+var volumeConn *dbus.Conn // sendVolumes' alone
 
-// writeVolume writes a value to the pipe, which is made here if it is not there yet. It is open for
-// reading too, so it holds what is written until the image's reader comes up.
-func writeVolume(value int) error {
-	if volumeFile == nil {
-		if err := syscall.Mkfifo(volumePipe, 0o600); err != nil && !os.IsExist(err) {
-			return fmt.Errorf("speaker: making %s: %w", volumePipe, err)
-		}
-		f, err := os.OpenFile(volumePipe, os.O_RDWR|syscall.O_NONBLOCK, 0)
-		if err != nil {
+// sendVolume gives the audio service a value, and keeps it for the system image if it is the one the
+// volume rests at. The service does not answer, so a call that went out is all there is to know.
+func sendVolume(value int, rest bool) error {
+	if rest {
+		if err := os.WriteFile(volumeLast, fmt.Appendln(nil, value), 0o644); err != nil {
 			return err
 		}
-		volumeFile = f
 	}
-	_, err := fmt.Fprintf(volumeFile, "%d\n", value)
-	return err
+	if volumeConn == nil || !volumeConn.Connected() {
+		c, err := dbus.Connect(volumeBus)
+		if err != nil {
+			return fmt.Errorf("speaker: the audio service's bus: %w", err)
+		}
+		volumeConn = c
+	}
+	return volumeConn.Object(volumeService, volumePath).Call(volumeMethod, dbus.FlagNoReplyExpected, int32(value)).Err
 }
