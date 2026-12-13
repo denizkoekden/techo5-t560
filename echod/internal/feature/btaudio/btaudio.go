@@ -1028,6 +1028,7 @@ func (f *Feature) oneVolume(al *bluealsa.Client, p bluealsa.PCM) {
 		safe.Go("bluetooth phone volume", func() {
 			for step := range f.levelTo {
 				f.tellPhone(step)
+				time.Sleep(tellEvery)
 			}
 		})
 	})
@@ -1065,6 +1066,10 @@ func (f *Feature) saidBack(path string, level int, now time.Time) bool {
 	}
 	return false
 }
+
+// tellEvery is how far apart a phone is told levels, the latest each time. It asks anew for the next one
+// after each, up to 220 ms later from an iPhone, and bluetoothd drops a level that comes before it asked.
+const tellEvery = 300 * time.Millisecond
 
 // echoFor is how long after a level is handed to a phone a level read from it may be that one said
 // back, rounded.
