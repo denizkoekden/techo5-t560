@@ -64,7 +64,7 @@ func TestASwitchABoardNamesIsReportedAsTaps(t *testing.T) {
 
 	switchTaps = map[uint16]Name{5: Mute}
 	got := run()
-	if len(got) < 2 || got[0] != (Event{Mute, Tap}) || got[1] != (Event{Mute, Tap}) {
+	if len(got) < 2 || got[0] != (Event{Name: Mute, Kind: Tap}) || got[1] != (Event{Name: Mute, Kind: Tap}) {
 		t.Fatalf("switch 5 named as the mute: got %v, want two mute taps", got)
 	}
 	for _, e := range got[2:] {

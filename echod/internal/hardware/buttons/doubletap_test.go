@@ -16,7 +16,7 @@ func TestDoubleTapFollowsThePair(t *testing.T) {
 	c.emit(Action, Tap)
 	c.emit(Action, Tap)
 
-	want := []Event{{Action, Tap}, {Action, Tap}, {Action, DoubleTap}}
+	want := []Event{{Name: Action, Kind: Tap}, {Name: Action, Kind: Tap}, {Name: Action, Kind: DoubleTap}}
 	if len(got) != len(want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
@@ -39,7 +39,7 @@ func TestThreeTapsAreADoubleThenATriple(t *testing.T) {
 	c.emit(Action, Tap)
 	c.emit(Action, Tap)
 
-	want := []Event{{Action, Tap}, {Action, Tap}, {Action, DoubleTap}, {Action, Tap}, {Action, TripleTap}}
+	want := []Event{{Name: Action, Kind: Tap}, {Name: Action, Kind: Tap}, {Name: Action, Kind: DoubleTap}, {Name: Action, Kind: Tap}, {Name: Action, Kind: TripleTap}}
 	if len(got) != len(want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}

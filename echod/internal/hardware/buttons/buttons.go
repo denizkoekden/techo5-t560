@@ -158,7 +158,13 @@ func Claimed(e Event) bool {
 type Event struct {
 	Name Name
 	Kind Kind
+
+	// Steps is how far a knob turned, for a Tap that stands for more than one step of it (turned).
+	Steps int
 }
+
+// Count is how many steps the event is worth: a press is one.
+func (e Event) Count() int { return max(1, e.Steps) }
 
 func (e Event) String() string { return string(e.Name) + " " + string(e.Kind) }
 
@@ -185,6 +191,10 @@ type Controller struct {
 	// Pressed.
 	down map[Name]int
 	went map[Name]time.Time
+
+	// turns is the steps each knob turned since the last ones were reported, by EV_REL code; a knob is
+	// listed for as long as it is turning.
+	turns map[uint16]int
 }
 
 var (
@@ -420,22 +430,59 @@ var switchTaps map[uint16]Name
 // dial is what a knob does, turned each way.
 type dial struct{ down, up Name }
 
-// dials, where a board sets it, are knobs (EV_REL codes) reported as a tap of a button for every step
-// they turn. Nil on every board without one.
+// dials, where a board sets it, are knobs (EV_REL codes) reported as taps of a button as they turn, with
+// the steps of each (Event.Steps). Nil on every board without one.
 var dials map[uint16]dial
 
-// turned reports a knob's steps. One event can carry several, when it was turned faster than it was read.
+// turnEvery is how far apart a turning knob is reported. A hand does 30 steps a second, and every report
+// lights the ring, clicks, sets the level and tells Home Assistant: reported one by one, they left the
+// Echo 1st gen's one core no time for the music.
+const turnEvery = 150 * time.Millisecond
+
+// turned takes a knob's steps. The first is reported at once, and what it turns after that together,
+// every turnEvery, until it rests.
 func (c *Controller) turned(e input.Event) {
 	d, ok := dials[e.Code]
 	if !ok {
 		return
 	}
-	name, steps := d.up, e.Value
-	if steps < 0 {
-		name, steps = d.down, -steps
+	steps := int(max(-maxTurn, min(e.Value, maxTurn)))
+	c.mu.Lock()
+	if _, turning := c.turns[e.Code]; turning {
+		c.turns[e.Code] += steps
+		c.mu.Unlock()
+		return
 	}
-	for range min(steps, maxTurn) {
-		c.emit(name, Tap)
+	if c.turns == nil {
+		c.turns = map[uint16]int{}
+	}
+	c.turns[e.Code] = 0
+	c.mu.Unlock()
+	c.turnedBy(d, steps)
+	time.AfterFunc(turnEvery, func() { c.turning(d, e.Code) })
+}
+
+// turning reports what the knob turned since the last report, and looks again unless it rests.
+func (c *Controller) turning(d dial, code uint16) {
+	c.mu.Lock()
+	steps := c.turns[code]
+	if steps == 0 {
+		delete(c.turns, code)
+		c.mu.Unlock()
+		return
+	}
+	c.turns[code] = 0
+	c.mu.Unlock()
+	c.turnedBy(d, steps)
+	time.AfterFunc(turnEvery, func() { c.turning(d, code) })
+}
+
+func (c *Controller) turnedBy(d dial, steps int) {
+	switch {
+	case steps > 0:
+		c.Events.Emit(Event{Name: d.up, Kind: Tap, Steps: steps})
+	case steps < 0:
+		c.Events.Emit(Event{Name: d.down, Kind: Tap, Steps: -steps})
 	}
 }
 

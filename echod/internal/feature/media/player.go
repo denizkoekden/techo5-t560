@@ -613,10 +613,10 @@ func build() *Player {
 		switch e.Name {
 		case buttons.VolumeUp:
 			p.volumeSave.hold()
-			p.Adjust(1)
+			p.Adjust(e.Count())
 		case buttons.VolumeDown:
 			p.volumeSave.hold()
-			p.Adjust(-1)
+			p.Adjust(-e.Count())
 		}
 	})
 
