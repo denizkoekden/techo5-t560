@@ -29,6 +29,10 @@ const volumePipe = "/run/techo5/volume"
 // (96 ms), less what passing a value on takes.
 const volumeLag = 80 * time.Millisecond
 
+// volumeEarly is how much sooner than that the DSP is turned down after a ring, whose end brings the music
+// in front of it back up: a little early is a short dip, a little late is the music at the ring's level.
+const volumeEarly = 20 * time.Millisecond
+
 // volumeEvery keeps a slider being dragged from starting a process for every step of it.
 const volumeEvery = 100 * time.Millisecond
 
@@ -79,13 +83,13 @@ func gainForStep(_ Output, step int) float32 {
 	return float32(math.Min(1, math.Pow(10, (deviceDB(deviceValue(step))-deviceDB(deviceValue(at)))/20)))
 }
 
-// moveDevice works out deviceStep again, and tells the DSP after wait, or at once for a lower one. It
+// moveDevice works out deviceStep again, and tells the DSP after wait, a little sooner for a lower one. It
 // reports whether the step moved. volumeMu is held.
 func moveDevice(wait time.Duration) bool {
 	step := int32(max(int(mediaStep.Load()), int(ringStep.Load()), deviceLeast))
 	was := deviceStep.Swap(step)
 	if step < was {
-		wait = 0
+		wait = max(0, wait-volumeEarly)
 	}
 	tellVolume(deviceValue(int(step)), wait)
 	return step != was
@@ -100,7 +104,7 @@ func volumeChanged(step int) {
 }
 
 // followRing is the write loop's word, every period, on whether something louder than the music sounds
-// and at what step. The DSP is raised when the samples scaled for it get there.
+// and at what step. The DSP is moved when the samples scaled for it get there.
 func (p *Player) followRing(on bool, step int) {
 	need := 0
 	if on {

@@ -5,9 +5,13 @@ package speaker
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
+	"runtime"
+	"sync"
 	"syscall"
 	"time"
+	"unsafe"
 
 	"github.com/HuskerMinion/techo5/echod/internal/lib/alsa"
 )
@@ -44,7 +48,10 @@ func openDevice(cardFormat) (playback, *alsa.Mixer, *os.File, bool, error) {
 	}
 }
 
-type pipePlayback struct{ f *os.File }
+type pipePlayback struct {
+	f     *os.File
+	first sync.Once
+}
 
 func newPipePlayback(f *os.File) (playback, error) {
 	st, err := f.Stat()
@@ -64,7 +71,31 @@ func newPipePlayback(f *os.File) (playback, error) {
 	return &pipePlayback{f: f}, nil
 }
 
-func (p *pipePlayback) Write(b []byte) (int, error) { return p.f.Write(b) }
+func (p *pipePlayback) Write(b []byte) (int, error) {
+	p.first.Do(urgent)
+	return p.f.Write(b)
+}
+
+// urgent puts the write loop, which calls it, in front of everything else on the one core. The runtime
+// runs as many goroutines at a time as there are cores, so here the write loop had to wait for the
+// decoder, the decryption and the wake word in turn, and the queue in front of the DSP ran dry as a track
+// started. With more than one at a time the kernel shares out the core instead, and it can be told that
+// this thread goes first.
+func urgent() {
+	if runtime.GOMAXPROCS(0) < goThreads {
+		runtime.GOMAXPROCS(goThreads)
+	}
+	runtime.LockOSThread()
+	param := int32(1) // the lowest of the real-time priorities, above all that have none
+	if _, _, errno := syscall.RawSyscall(syscall.SYS_SCHED_SETSCHEDULER, 0, schedFIFO, uintptr(unsafe.Pointer(&param))); errno != 0 {
+		slog.Warn("speaker: the write loop has no priority", "err", errno)
+	}
+}
+
+const (
+	goThreads = 4
+	schedFIFO = 1
+)
 
 func (p *pipePlayback) Close() error { return p.f.Close() }
 
