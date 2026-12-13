@@ -3128,6 +3128,14 @@ sent, after fifteen minutes in any case, and ten seconds after a network was joi
 not encrypted, which is why it is only offered this briefly. While it is offered, the Bluetooth proxy
 pauses, and Home Assistant sees its scanner stopped; it carries on by itself afterwards.
 
+The Echo 1st gen opens a hotspot along with Improv, so a phone needs no app for it and an iPhone can do it too.
+Join the open network named "Setup" and the device's name, and the page with the networks around opens by
+itself (or go to `http://192.168.77.1`). Pick yours, type its password, and press the action button
+when the page asks for it. The hotspot closes while the device joins, and comes back with a message if that
+failed. The hotspot is not encrypted, so someone in range could read the password while you send it. If no
+phone comes within three minutes and the device has a network saved, the hotspot closes, so the device can find
+that network again.
+
 On the stock 3.18 kernel of the Echo Dot 2nd gen and the Echo 2nd gen, bluetoothd cannot advertise
 by itself. The Dot then advertises Improv through the same radio the Bluetooth proxy uses, and
 bluetoothd still serves it, so it works the same.
