@@ -22,8 +22,9 @@ import (
 // system image makes the pipe and keeps its reader running (techo5-dot docs/hardware-doppler.md).
 const speakerPipe = "/run/techo5/speaker"
 
-// pipeWait is how long a start waits for the pipe's reader.
-const pipeWait = 10 * time.Second
+// pipeWait is how long a start waits for the pipe's reader. At boot the daemon is up some 13 s before the
+// DSP, and a speaker that isn't there by then stays away until the daemon restarts.
+const pipeWait = 40 * time.Second
 
 // pipeSize is what the pipe may hold, its smallest: 21 ms. The default holds a third of a second, which
 // every sound would be late by.
