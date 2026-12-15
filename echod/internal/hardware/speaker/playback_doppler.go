@@ -132,22 +132,25 @@ func (p *pipePlayback) writeAll(fd int32, b []byte) (int, error) {
 // decoder, the decryption and the wake word in turn, and the queue in front of the DSP ran dry as a track
 // started. With more than one at a time the kernel shares out the core instead, and it can be told that
 // this thread goes first.
+//
+// The highest nice, not a real-time priority: the Go runtime busy-waits for other threads (clock_gettime
+// and sched_yield in a loop, as when the collector stops a goroutine), and on a real-time thread that
+// loop kept every other thread off the core for a second at a time, sound and wake word included.
 func urgent() {
 	if runtime.GOMAXPROCS(0) < goThreads {
 		runtime.GOMAXPROCS(goThreads)
 	}
 	runtime.LockOSThread()
-	param := int32(1) // the lowest of the real-time priorities, above all that have none
-	if _, _, errno := syscall.RawSyscall(syscall.SYS_SCHED_SETSCHEDULER, 0, schedFIFO, uintptr(unsafe.Pointer(&param))); errno != 0 {
-		slog.Warn("speaker: the write loop has no priority", "err", errno)
+	if err := syscall.Setpriority(syscall.PRIO_PROCESS, syscall.Gettid(), highestNice); err != nil {
+		slog.Warn("speaker: the write loop has no priority", "err", err)
 	}
 }
 
 const (
 	// goThreads leaves one free for the write loop when it comes back from the kernel: with them all at
 	// work, the runtime has it wait for one whatever its priority.
-	goThreads = 8
-	schedFIFO = 1
+	goThreads   = 8
+	highestNice = -20
 )
 
 func (p *pipePlayback) Close() error {
